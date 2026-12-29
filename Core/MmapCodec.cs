@@ -4,11 +4,11 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 /// <summary>
-/// 遊戲 MMap 加密資源檔（vstring.bytes / table_data.bytes）解碼與編碼器。
-/// 檔頭固定 4120 bytes（version=1, encLen=4112），內容採用 1 MB 週期旋轉密鑰流 XOR。
+/// 游戏 MMap 加密资源文件（vstring.bytes / table_data.bytes）解码与编码器。
+/// 文件头固定 4120 bytes（version=1, encLen=4112），内容采用 1 MB 周期旋转密钥流 XOR。
 /// </summary>
 public static class MmapCodec
 {
@@ -24,7 +24,7 @@ public static class MmapCodec
         string? resName = asm.GetManifestResourceNames()
             .FirstOrDefault(n => n.EndsWith("mmap_keys.bin", StringComparison.OrdinalIgnoreCase));
         if (resName is null)
-            throw new InvalidOperationException("找不到內嵌資源 mmap_keys.bin。");
+            throw new InvalidOperationException("找不到内嵌资源 mmap_keys.bin。");
 
         using var s = asm.GetManifestResourceStream(resName)!;
         byte[] keys = new byte[4096];
@@ -43,15 +43,15 @@ public static class MmapCodec
     public static void ValidateHeader(ReadOnlySpan<byte> header)
     {
         if (header.Length < HeaderSize)
-            throw new InvalidDataException("MMap 檔案長度不足 4120 bytes。");
+            throw new InvalidDataException("MMap 文件长度不足 4120 bytes。");
         uint ver = BinaryPrimitives.ReadUInt32LittleEndian(header);
         uint encLen = BinaryPrimitives.ReadUInt32LittleEndian(header.Slice(4));
         if (ver != 1 || encLen != 4112)
-            throw new InvalidDataException($"不支援的 MMap 檔頭版本：{ver} / {encLen}");
+            throw new InvalidDataException($"不支持的 MMap 文件头版本：{ver} / {encLen}");
 
         string sha = Convert.ToHexString(SHA256.HashData(header.Slice(0, HeaderSize))).ToLowerInvariant();
         if (!string.Equals(sha, ExpectedHeaderSha256, StringComparison.Ordinal))
-            throw new InvalidDataException($"MMap 加密檔頭已變更（SHA256={sha}），本工具目前尚未支援此新密鑰檔頭。");
+            throw new InvalidDataException($"MMap 加密文件头已变更（SHA256={sha}），本工具还不支持这个新密钥。");
     }
 
     public static byte[] Decode(ReadOnlySpan<byte> encrypted)

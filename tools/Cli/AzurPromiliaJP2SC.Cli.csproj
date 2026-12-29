@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <RollForward>Major</RollForward>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>jp2sc</AssemblyName>
+    <RootNamespace>AzurPromiliaJP2SC.Cli</RootNamespace>
+    <Version>1.0.0</Version>
+    <InformationalVersion>v1.0.0</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Core\*.cs" LinkBase="Core" />
+    <Compile Include="..\..\Services\*.cs" LinkBase="Services" />
+    <EmbeddedResource Include="..\..\Resources\mmap_keys.bin" LogicalName="mmap_keys.bin" />
+    <EmbeddedResource Include="..\..\Resources\supplement_chs.json" LogicalName="supplement_chs.json" />
+  </ItemGroup>
+
+</Project>

@@ -2,10 +2,10 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Numerics;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 /// <summary>
-/// 高速 Slicing-by-8 CRC32 計算與 GF(2) 32x32 矩陣 CRC32 等長配平工具。
+/// 高速 Slicing-by-8 CRC32 计算与 GF(2) 32x32 矩阵 CRC32 等长补平工具。
 /// </summary>
 public static class Crc32Util
 {
@@ -89,7 +89,7 @@ public static class Crc32Util
     public static uint Compute(ReadOnlySpan<byte> data) =>
         Update(0xFFFFFFFFu, data) ^ 0xFFFFFFFFu;
 
-    /// <summary>零初始狀態、無末尾 XOR 的線性 CRC32，滿足 ComputeRaw(A^B) == ComputeRaw(A)^ComputeRaw(B)。</summary>
+    /// <summary>零初始状态、无末尾 XOR 的线性 CRC32，满足 ComputeRaw(A^B) == ComputeRaw(A)^ComputeRaw(B)。</summary>
     public static uint ComputeRaw(ReadOnlySpan<byte> data) =>
         Update(0u, data);
 
@@ -114,7 +114,7 @@ public static class Crc32Util
     private static uint ComputeStreamRange(FileStream fs, long offset, long length)
     {
         if (offset < 0 || length < 0 || offset > fs.Length || length > fs.Length - offset)
-            throw new InvalidDataException("CRC32 範圍超出檔案長度。");
+            throw new InvalidDataException("CRC32 范围超出文件长度。");
         fs.Position = offset;
         byte[] buf = new byte[1048576];
         uint c = 0xFFFFFFFFu;
@@ -181,7 +181,7 @@ public static class Crc32Util
     }
 
     /// <summary>
-    /// 在不改變長度下，修改 data[pos..pos+4] 使整段 CRC32 等於 targetCrc。
+    /// 在不改变长度下，修改 data[pos..pos+4] 使整段 CRC32 等于 targetCrc。
     /// </summary>
     public static bool PatchCrc32(byte[] data, uint targetCrc, int pos)
     {
@@ -204,12 +204,12 @@ public static class Crc32Util
     }
 
     /// <summary>
-    /// 透過線性基求解 cols 中子集 XOR 之和等於 rhs（最多支援 128 個候選欄位）。
+    /// 透过线性基求解 cols 中子集 XOR 之和等于 rhs（最多支持 128 个候选字段）。
     /// </summary>
     public static (UInt128 Mask, int Rank) SolveColumns(uint[] cols, uint rhs)
     {
         if (cols.Length > 128)
-            throw new ArgumentException("候選欄位數量不可超過 128。", nameof(cols));
+            throw new ArgumentException("候选字段数量不可超过 128。", nameof(cols));
 
         uint[] basisVal = new uint[32];
         UInt128[] basisMask = new UInt128[32];
@@ -239,7 +239,7 @@ public static class Crc32Util
         {
             int bit = 31 - BitOperations.LeadingZeroCount(rhs);
             if (basisVal[bit] == 0)
-                throw new InvalidOperationException("CRC32 置換線性基未滿秩，無法完成配平。");
+                throw new InvalidOperationException("CRC32 置换线性基未满秩，无法完成补平。");
             rhs ^= basisVal[bit];
             result ^= basisMask[bit];
         }

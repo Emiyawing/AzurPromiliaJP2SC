@@ -1,127 +1,104 @@
-# 《藍色星原：旅謠》日服繁體中文化工具（AzurPromiliaJP2TC）
+# 《蓝色星原：旅谣》日服简体中文补丁
 
-為《藍色星原：旅謠》**日服（JP）PC 玩家**打造的繁體中文化桌面工具（`.NET 8` + `WPF`），可將日服遊戲內的文本、啟動文案、靜態介面文字與繁體字型一鍵替換為**TC 官方繁體中文**。
+简体中文 | [繁體中文](README.zh-Hant.md) | [日本語](README.ja.md)
+
+把《蓝色星原：旅谣》**日服 PC 版**的文字和字体换成简体中文。译文取自国服官方简体中文，语音、图片和视频保持日服原样。
 
 > [!WARNING]
-> **免責聲明**：本工具僅修改本機遊戲資源檔，採用等長與原 CRC32 配平方案，不會修改遊戲清單檔與執行檔，但**修改客戶端可能違反服務條款，封號風險請自行承擔**，亦不保證對所有後續大型改版永久相容。如遇異常或遊戲大型更新前，請務必使用本工具內建的「還原為日文原版」功能恢復原檔。
+> 这是玩家自制的非官方工具。它会修改本机的游戏资源文件，可能违反游戏的服务条款，**有封号风险，请自行承担**。
 
----
+![工具界面](docs/screenshot.png)
 
-## 主要特色
+## 下载
 
-- **繁體中文遊戲體驗**：套用港台服官方繁體中文（`cht`）語言表、啟動內建文案、靜態介面文字與完整繁體字型，不更動啟動器。
-- **獨立工作資料夾設計，免下載雙端即可分享**：可從 TC 服主程式提取僅約 **20 MB** 的可攜式語言包（`LanguagePack/`），其他玩家直接下載含語言包的發行版即可一鍵套用，無須下載數十 GB 的港台服完整主程式。
-- **不改清單、等長、原 CRC32 配平**：所有被修改的 `.r` 資源封包均維持**與日服原版完全一致的檔案大小、整包 CRC32 與全部分段 CRC32**，不更動任何 YooAsset 清單（`.bytes` / `.hash`）。
-- **安全備份與一鍵還原**：套用前自動先將所有即將異動的日服原版檔案備份至工作資料夾的 `Backup/` 並紀錄 SHA-256；寫入階段採用原子替換，若中途失敗自動回滾。
-- **動態定位，適應後續更新**：動態解析雙端最新 YooAsset 清單定位檔案。
+到 [Releases](https://github.com/Emiyawing/AzurPromiliaJP2SC/releases) 下载，免费，不需要注册账号。
 
-<details>
-<summary>📷 點此展開查看工具介面截圖</summary>
+| 文件 | 内容 | 适合谁 |
+| --- | --- | --- |
+| `AzurPromiliaJP2SC-…-Full-SC….zip` | 工具 + 语言包 | **一般玩家下载这个** |
+| `AzurPromiliaJP2SC-…-ToolOnly.zip` | 只有工具 | 电脑上装着国服，想自己生成语言包的人 |
 
-<br/>
+需要 64 位的 Windows 10 或 11，以及 [.NET 8 桌面运行时（x64）](https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0)。电脑上没有的话，打开工具时会提示下载。
 
-![工具介面截圖](docs/screenshot.png)
+## 使用
 
-</details>
+1. 把压缩包完整解压到一个单独的文件夹，`LanguagePack` 文件夹要和 exe 放在一起。
+2. 退出游戏和启动器，包括右下角的托盘图标。
+3. 打开 `AzurPromiliaJP2SC.exe`。工具会自动找日服游戏文件夹，没找到就点「浏览…」选 `AZUPRO_JP`。
+4. 点「套用简体中文」，看到「已经换成简体中文」就可以启动游戏了。
 
----
+想换回日文，同样先退出游戏和启动器，再点「还原日文原版」。
 
-## 系統與執行環境需求
+**请保留工具旁边的 `Backup` 文件夹**，里面是日文原版文件，还原时要用。
 
-- **作業系統**：Windows 10 / Windows 11（64 位元）
-- **執行環境**：[.NET 8 Desktop Runtime（Windows 桌面執行階段 x64）](https://dotnet.microsoft.com/zh-tw/download/dotnet/8.0)
-  - 若電腦尚未安裝，請於 Microsoft 官方頁面下載 **「.NET 桌面執行階段 8.0.x (x64)」** 安裝後即可直接開啟工具。
+## 游戏更新以后
 
----
+更新会把一部分文件换成新的，文字可能变回日文。退出游戏和启动器，重新点一次「套用简体中文」就行，旧备份由工具处理。遇到大版本更新，先还原再更新最稳妥。
 
-## 下載方式
+更新带来的新内容要等语言包也更新后才有中文，在那之前显示日文。新语言包会发布在 Releases：下载新的 Full 压缩包，用里面的 `LanguagePack` 换掉旧的，再套用一次。
 
-請前往本專案的 [Github Release](https://github.com/idiotbaka/AzurPromiliaJP2TC/releases) 頁面下載最新 **Latest** 發行壓縮檔。每次發行會提供兩種版本，請依自身需求擇一下載：
+## 常见问题
 
-| 壓縮檔名稱                                      | 內容說明                                                                                  | 適合對象                                                                 |
-| ----------------------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
-| **`AzurPromiliaJP2TC-v1.1-Full-TCXXXXXXX.zip`** | 內含工具主程式 ＋ **已提取好的 TC 服繁體語言包**（檔名末段數字 `XXXXXXX` 為資源版本號） | **多數日服玩家（推薦）**，解壓縮即可直接一鍵繁中化，無須下載港台服主程式 |
-| **`AzurPromiliaJP2TC-v1.1-ToolOnly.zip`**       | 僅含工具主程式（**不含** `LanguagePack`）                                                 | 本機已安裝港台服主程式、想自行提取最新版語言包的玩家                     |
+**打开 exe 时，Windows 提示「已保护你的电脑」**
 
-> [!NOTE]
-> 本專案原始碼倉庫不包含任何遊戲本體資源或語言包檔案；若只想直接使用，請從 **Releases** 下載打包好的壓縮檔。
+程序没有代码签名，所以会有这个提示。点「更多信息」→「仍要运行」。不放心的话，可以核对发布页上的 SHA-256，或者自己从源码构建。
 
----
+**提示已经装着别的汉化补丁**
 
-## 使用教學
+先用原来的汉化工具还原成日文原版，再套用本补丁。
 
-### 情境 A：直接套用繁體中文補丁（已下載 `Full` 含語言包版本）
+**`Backup` 文件夹删掉了，怎么换回日文**
 
-1. 將下載的 `AzurPromiliaJP2TC-v1.1-Full-TCxxxxxxx.zip` **完整解壓縮**到任意獨立資料夾（請勿直接在壓縮軟體內點開執行，並保持 `LanguagePack` 資料夾與 `.exe` 在同一層）。
-2. **完全關閉日服遊戲主程式與啟動器**（包含右下角系統匣中的背景程式）。
-3. 雙擊開啟 **`AzurPromiliaJP2TC.exe`**。
-4. 確認上方「① TC 服語言包管理」已顯示綠色徽章 **`已就緒｜版本 xxxxxxx`**。
-5. 在下方「② 日服繁體中文化與還原」確認**日服遊戲資料夾**路徑（工具會嘗試自動偵測，若未偵測到可點選「瀏覽…」選取 `AZUPRO_JP` 或 `AzurPromiliaJP_Data`，或直接將資料夾拖放進輸入框）。
-6. 點選 **「套用繁體中文補丁」**，等待進度條跑完並顯示完成提示後，即可正常啟動遊玩。
+改过的文件大小和 CRC32 都与原版一样，启动器的修复功能不一定能发现。最可靠的办法是重新安装游戏。
 
-### 情境 B：還原為日文原版 / 檢查檔案完整性
+**哪些内容还是日文**
 
-- **還原為日文原版**：完全關閉日服遊戲與啟動器 → 開啟工具 → 點選 **「還原為日文原版」**。工具會先驗證 `Backup/` 內原版備份的 SHA-256，全部安全還原後即恢復乾淨原版。
-- **檢查檔案完整性**：套用補丁後隨時可點選 **「檢查檔案完整性」**，即時核對全部檔案大小、整包 CRC32 與分段 CRC32 是否與日服原版清單 100% 相符。
+语音、图片和视频里的日文不变，公告这类从网上读取的内容也不变。
 
-> [!TIP]
-> **遊戲更新前**，建議先點選「還原為日文原版」，待日服官方啟動器更新完成後，再重新套用新版語言包。
+**支持手机版吗**
 
-### 情境 C：日後遊戲更新時，如何自行提取更新語言包？
+不支持，只支持 PC 版。
 
-當遊戲推出新版本、新增劇情或活動文本時，你可以選擇**等待本專案 Releases 發布新版 `Full` 語言包**，或者**自行從已更新的港台服主程式重新提取**：
+## 它改了什么
 
-1. 先將本機的 TC 服遊戲更新至最新版本。
-2. 開啟 **`AzurPromiliaJP2TC.exe`**。
-3. 在「① TC 服語言包管理」選擇港台服遊戲資料夾（`AzurPromilia_TC_game` 或 `AzurPromilia_Data`）。
-4. 點選 **「提取 TC 服語言包」**（若本機已有舊版語言包，按鈕會顯示 **「重新提取並覆寫語言包」**，確認後即會以原子替換覆寫更新 `LanguagePack/`，並於畫面更新顯示最新資源版本號）。
-5. 回到下方「② 日服繁體中文化與還原」，點選 **「套用繁體中文補丁」** 即可（若日服先前已套用舊版補丁，工具會自動先從原版備份恢復基準再套用新版）。
-6. 若想分享給其他日服朋友：確認工作資料夾中有 `LanguagePack/`，並**排除**你個人的 `Backup/`、`logs/` 與 `config.json` 後，將其餘檔案壓縮分享即可。
+- 一共改 11 个文件：文字表、字符串池、启动文案、界面文字和字体。只改文件，不读取也不注入游戏进程。
+- 改过的 `.r` 资源包大小不变，整包和分段的 CRC32 都与官方清单一致；`resources.assets` 大小不变。清单和 exe 不改。
+- 字体用的是日服客户端自带的 MiSans 和思源宋体，发布包里不含字体。原来的位置放不下的生僻字，由游戏自己的备用字体显示。
+- 日服资源版本 36345835 里有文字的 183,824 行，全部有对应的简体中文。国服没有的日服内容（Yostar 的邮件、充值说明等）由本项目补译。
+- 动手前先备份并核对 SHA-256，中途出错会自动换回原版。
 
----
+## 自己生成语言包
 
-## 專案結構
+电脑上装着国服的话，在工具里展开「用自己电脑上的国服客户端生成语言包」，选国服文件夹，点「生成语言包」。国服文件只读取，不会改动。
 
-```text
-AzurPromiliaJP2TC/
-├─ AzurPromiliaJP2TC.csproj      # .NET 8 WPF 專案檔
-├─ App.xaml / App.xaml.cs        # 應用程式樣式與主題資源
-├─ MainWindow.xaml / .xaml.cs    # 台灣繁體中文圖形操作介面
-├─ Resources/
-│  └─ mmap_keys.bin              # MMap 密鑰流基礎表
-├─ Core/
-│  ├─ Crc32Util.cs               # Slicing-by-8 CRC32 與 GF(2) 矩陣/線性基配平
-│  ├─ YooManifest.cs             # YooAsset 2.3.1 二進位清單解析與校驗
-│  ├─ MmapCodec.cs               # MMap 加密資源加解密器
-│  ├─ VStringPoolCodec.cs        # 字串池解析、質數桶求解與等長重建
-│  ├─ LanguageTableCodec.cs      # LRGB1001 語言表解析、替換與條目對 CRC 配平
-│  ├─ Lz4Codec.cs                # 純 C# LZ4 區塊解壓縮與 HC 雜湊鏈壓縮
-│  ├─ UnityBundleCodec.cs        # UnityFS + UnityCN 封包解包與固定槽位重打包
-│  └─ SerializedFileCodec.cs     # Unity SerializedFile v22 與 Font/TMP/CSV/StaticText 編輯器
-└─ Services/
-   ├─ Models.cs                  # 設定檔、語言包與備份清單資料結構（含 GZip 壓縮表格式）
-   ├─ GamePathHelper.cs          # 遊戲路徑自動偵測、版本辨識與程序佔用檢查
-   ├─ LanguagePackService.cs     # 港台服語言包提取與完整性驗證服務
-   └─ JpPatchService.cs          # 日服備份、補丁套用、回滾、還原與校驗服務
-```
-
----
-
-## 從原始碼建置
-
-需要安裝 **.NET 8 SDK**：
+没装国服也可以用命令行工具从国服更新服务器生成，大约要下载 320 MB：
 
 ```powershell
-# 建置 Release 版本
-dotnet build -c Release
+# 国服资源版本号要写实际的数字
+dotnet run --project tools/Cli -c Release -- pack-cdn 36293921 LanguagePack
 
-# 發佈至獨立工作資料夾
-dotnet publish -c Release -o .\publish
+# 列出语言包还没有覆盖的日文（请在日文原版上运行）
+dotnet run --project tools/Cli -c Release -- coverage LanguagePack "日服游戏文件夹"
 ```
 
----
+## 从源码构建
 
-## 致謝
+需要 .NET 8 SDK。
 
-- 感謝開源專案 [Azur-Promilia-Chinese-Translation-Script](https://github.com/xiayuan0817/Azur-Promilia-Chinese-Translation-Script) 提供的資源結構研究、等長替換與 GF(2) CRC32 配平思路參考。
-- 遊戲相關資產與文本版權歸原開發商與發行商所有，本專案僅提供開源工具程式碼。
+```powershell
+dotnet publish AzurPromiliaJP2SC.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=true -o publish
+```
+
+生成的 `publish\AzurPromiliaJP2SC.exe` 和语言包放在一起就能用。
+
+## 致谢
+
+- [idiotbaka/AzurPromiliaJP2TC](https://github.com/idiotbaka/AzurPromiliaJP2TC)：本项目从它分叉而来，资源解包、等大小重打包和 CRC32 配平都来自原项目。想要繁体中文请用原项目。
+- [Azur-Promilia-Chinese-Translation-Script](https://github.com/xiayuan0817/Azur-Promilia-Chinese-Translation-Script)：原项目参考的资源结构研究。
+- [longer-sausage/ok-ap](https://github.com/longer-sausage/ok-ap)、[promilia.wiki](https://promilia.wiki/)：国服更新服务器的读取方法和版本信息。
+
+## 授权
+
+代码以 [MIT License](LICENSE) 发布，第三方内容见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+
+游戏的文字、字体、图片等内容归开发商与发行商所有，不在 MIT 授权范围内。仓库里不含语言包；发布页的语言包包含国服官方文字，仅供玩家学习交流，权利人提出要求就会移除。

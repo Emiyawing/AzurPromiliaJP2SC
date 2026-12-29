@@ -3,7 +3,7 @@ using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 public sealed record YooAssetEntry(int BundleIndex, int PathKey, int DependStart, int DependCount, int Tags, int Index);
 
@@ -17,7 +17,7 @@ public sealed record YooPackEntry(ulong Name0, ulong Name1, ulong Hash0, ulong H
 public sealed record YooSegment(int BundleIndex, long Offset, long Size, uint Crc);
 
 /// <summary>
-/// YooAsset 2.3.1 客製清單 (.bytes) 解析與校驗工具。
+/// YooAsset 2.3.1 客制清单 (.bytes) 解析与校验工具。
 /// </summary>
 public sealed class YooManifest
 {
@@ -50,6 +50,16 @@ public sealed class YooManifest
         return new string(buf[pos..]);
     }
 
+    /// <summary>更新服务器上的清单用 gzip 压缩，客户端里的清单没有压缩，两种都能读。</summary>
+    public static byte[] Decompress(byte[] raw)
+    {
+        if (raw.Length < 2 || raw[0] != 0x1F || raw[1] != 0x8B) return raw;
+        using var gz = new System.IO.Compression.GZipStream(new MemoryStream(raw), System.IO.Compression.CompressionMode.Decompress);
+        using var ms = new MemoryStream();
+        gz.CopyTo(ms);
+        return ms.ToArray();
+    }
+
     public static YooManifest ParseFile(string path)
     {
         byte[] raw = File.ReadAllBytes(path);
@@ -70,6 +80,7 @@ public sealed class YooManifest
 
     public static YooManifest Parse(byte[] raw)
     {
+        raw = Decompress(raw);
         int p = 0;
         uint ReadU32() { uint v = BinaryPrimitives.ReadUInt32LittleEndian(raw.AsSpan(p, 4)); p += 4; return v; }
         int ReadI32() { int v = BinaryPrimitives.ReadInt32LittleEndian(raw.AsSpan(p, 4)); p += 4; return v; }
@@ -85,7 +96,7 @@ public sealed class YooManifest
         }
 
         if (ReadU32() != Magic)
-            throw new InvalidDataException("檔案不是有效的 YooAsset 清單格式。");
+            throw new InvalidDataException("文件不是有效的 YooAsset 清单格式。");
 
         string fmt = ReadStr();
         p += 3; // flags
@@ -144,7 +155,7 @@ public sealed class YooManifest
         }
 
         if (p != raw.Length)
-            throw new InvalidDataException($"YooAsset 清單結尾存在未解析位元組：{p} != {raw.Length}");
+            throw new InvalidDataException($"YooAsset 清单结尾存在未解析字节：{p} != {raw.Length}");
 
         return new YooManifest
         {
@@ -192,7 +203,7 @@ public sealed class YooManifest
         return list;
     }
 
-    /// <summary>透過 VStringPool 依資產路徑精準查找對應的 Bundle 與 Pack 資訊。</summary>
+    /// <summary>透过 VStringPool 依资产路径精准查找对应的 Bundle 与 Pack 信息。</summary>
     public (YooBundleEntry Bundle, YooPackEntry Pack)? FindAssetByPath(VStringPool pool, string exactAssetPath)
     {
         for (int i = 0; i < Assets.Count; i++)
@@ -207,7 +218,7 @@ public sealed class YooManifest
         return null;
     }
 
-    /// <summary>一次掃描清單中所有符合指定資產路徑集合的項目，避免重複掃描 43 萬筆資產。</summary>
+    /// <summary>一次扫描清单中所有符合指定资产路径集合的项目，避免重复扫描 43 万条资产记录。</summary>
     public Dictionary<string, (YooBundleEntry Bundle, YooPackEntry Pack)> FindAssetsByPaths(VStringPool pool, IEnumerable<string> assetPaths)
     {
         var wanted = new HashSet<string>(assetPaths, StringComparer.OrdinalIgnoreCase);
@@ -227,7 +238,7 @@ public sealed class YooManifest
         return result;
     }
 
-    /// <summary>回傳某個 .r 檔案相對該清單的全部驗證錯誤（空串列代表 100% 通過）。</summary>
+    /// <summary>回传某个 .r 文件相对该清单的全部验证错误（空串列代表 100% 通过）。</summary>
     public List<string> VerifyPackFile(string packFilePath)
     {
         var errs = new List<string>();
@@ -235,12 +246,12 @@ public sealed class YooManifest
         int pi = FindPackIndex(name);
         if (pi < 0)
         {
-            errs.Add($"清單中找不到封包：{name}");
+            errs.Add($"清单中找不到资源包：{name}");
             return errs;
         }
         if (!File.Exists(packFilePath))
         {
-            errs.Add($"檔案遺失：{packFilePath}");
+            errs.Add($"文件遗失：{packFilePath}");
             return errs;
         }
 
@@ -248,7 +259,7 @@ public sealed class YooManifest
         var fi = new FileInfo(packFilePath);
         if (fi.Length != pk.Size)
         {
-            errs.Add($"封包大小不符：{fi.Length} != {pk.Size}");
+            errs.Add($"资源包大小不符：{fi.Length} != {pk.Size}");
             return errs;
         }
         uint fullCrc = Crc32Util.ComputeFile(packFilePath);
@@ -279,10 +290,10 @@ public sealed class YooManifest
     private static string? FindHighestVersionManifestInDir(string dir, string packageName)
     {
         if (!Directory.Exists(dir)) return null;
-        var rx = new Regex($"^0release_{Regex.Escape(packageName)}_(\\d+)\\.bytes$", RegexOptions.IgnoreCase);
+        var rx = new Regex($"^[0-9a-z]+_{Regex.Escape(packageName)}_(\\d+)\\.bytes$", RegexOptions.IgnoreCase);
         long bestVer = -1;
         string? bestPath = null;
-        foreach (string file in Directory.GetFiles(dir, $"0release_{packageName}_*.bytes"))
+        foreach (string file in Directory.GetFiles(dir, $"*_{packageName}_*.bytes"))
         {
             var m = rx.Match(Path.GetFileName(file));
             if (m.Success && long.TryParse(m.Groups[1].Value, out long v) && v > bestVer)
@@ -294,7 +305,7 @@ public sealed class YooManifest
         return bestPath;
     }
 
-    /// <summary>在更新區 (.res/pkg/BundleFiles) 或內建區 (StreamingAssets/.res/pkg) 解析 .r 實體路徑。</summary>
+    /// <summary>在更新区 (.res/pkg/BundleFiles) 或内置区 (StreamingAssets/.res/pkg) 解析 .r 实体路径。</summary>
     public static string? ResolvePackFilePath(string dataDir, string packageName, string packFileName, bool preferUpdate = true)
     {
         string updatePath = Path.Combine(dataDir, ".res", packageName, "BundleFiles", packFileName);

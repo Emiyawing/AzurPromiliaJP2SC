@@ -3,10 +3,10 @@ using System.IO;
 using System.Numerics;
 using System.Text;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 /// <summary>
-/// 解碼後的 vstring.bytes（VStringPool + HashIndex）讀取與等長 CRC 配平重建器。
+/// 解码后的 vstring.bytes（VStringPool + HashIndex）读取与等长 CRC 补平重建器。
 /// </summary>
 public sealed class VStringPool
 {
@@ -39,7 +39,7 @@ public sealed class VStringPool
 
         HashSize = HashTotal;
         if (hStart != BaseOffset)
-            throw new InvalidDataException($"VStringPool 基準偏移不符：{hStart} != {BaseOffset}");
+            throw new InvalidDataException($"VStringPool 基准偏移不符：{hStart} != {BaseOffset}");
 
         int sOff = (int)HashSize;
         StringTotal = BinaryPrimitives.ReadUInt32LittleEndian(Data.AsSpan(sOff, 4));
@@ -49,7 +49,7 @@ public sealed class VStringPool
         Count = (int)BinaryPrimitives.ReadUInt32LittleEndian(Data.AsSpan(sOff + 16, 4));
 
         if (HashSize + StringTotal != (uint)Data.Length)
-            throw new InvalidDataException($"VStringPool 長度驗證失敗：{HashSize} + {StringTotal} != {Data.Length}");
+            throw new InvalidDataException($"VStringPool 长度验证失败：{HashSize} + {StringTotal} != {Data.Length}");
     }
 
     public string? GetString(int key)
@@ -156,7 +156,7 @@ public sealed record PoolRebuildResult(
     uint OriginalCrc32);
 
 /// <summary>
-/// 將新增的繁體中文字串追加至日服 VStringPool，並自動縮減雜湊表質數桶容量以維持原始檔長與原始 CRC32。
+/// 将新增的简体中文字符串追加至日服 VStringPool，并自动缩减哈希表质数桶容量以保持原文件大小与原始 CRC32。
 /// </summary>
 public static class VStringPoolRebuilder
 {
@@ -195,11 +195,11 @@ public static class VStringPoolRebuilder
         long fixedBytes = 24 + 12 * entryCount;
         long minOccupied = uniqueHashes.Length > 0 ? 1 : 0;
         if (limit < fixedBytes + 4 * minCap + 4 * minOccupied)
-            throw new InvalidOperationException($"VStringPool 剩餘雜湊空間不足，無法在原檔長內容納新增字串（hashTotal={hashTotal}, fixed={fixedBytes}）。");
+            throw new InvalidOperationException($"VStringPool 剩余哈希空间不足，无法在原文件大小内放入新增的字符串（hashTotal={hashTotal}, fixed={fixedBytes}）。");
 
         long hi = (limit - fixedBytes) / 4 - minOccupied;
         if (hi < minCap)
-            throw new InvalidOperationException("VStringPool 找不到可容納的質數桶容量。");
+            throw new InvalidOperationException("VStringPool 找不到可容纳的质数桶容量。");
 
         // Analytical upper-bound jump: for N unique hashes in C buckets,
         // occupied buckets concentrate tightly near C * (1 - exp(-N / C)).
@@ -250,7 +250,7 @@ public static class VStringPoolRebuilder
             if (IsPrime(cand) && Fits(cand)) return (uint)cand;
             cand -= 2;
         }
-        throw new InvalidOperationException("無法找到符合原檔長限制的 VStringPool 雜湊容量。");
+        throw new InvalidOperationException("无法找到符合原文件大小限制的 VStringPool 哈希容量。");
     }
 
     public static PoolRebuildResult RebuildFixedSize(
@@ -288,7 +288,7 @@ public static class VStringPoolRebuilder
         long desiredPlainLen = originalEncrypted.Length - MmapCodec.HeaderSize;
         long hashTotal = desiredPlainLen - stringTotal;
         if (hashTotal <= 0)
-            throw new InvalidOperationException($"新增繁體中文字串過大，超出原 vstring.bytes 檔案大小（需要額外 {-hashTotal:N0} bytes）。");
+            throw new InvalidOperationException($"新增的简体中文字符串过大，超出原 vstring.bytes 文件大小（需要额外 {-hashTotal:N0} bytes）。");
 
         // 3. Choose max prime capacity (note: unique hashes needed for occupied bucket count; allEntries count for entry bytes!)
         // Exact entry_count is allEntries.Count, while unique hashes bound occupied buckets.
@@ -333,7 +333,7 @@ public static class VStringPoolRebuilder
         long usedHashBytes = 24L + 4L * cap + hashPayload.Length;
         long padding = hashTotal - usedHashBytes;
         if (padding < 4)
-            throw new InvalidOperationException($"VStringPool 雜湊表填充空間不足（padding={padding}）。");
+            throw new InvalidOperationException($"VStringPool 哈希表填充空间不足（padding={padding}）。");
 
         // 5. Assemble full plain buffer
         byte[] plain = new byte[desiredPlainLen];
@@ -382,25 +382,25 @@ public static class VStringPoolRebuilder
         p += extraPayload.Length;
 
         if (p != desiredPlainLen)
-            throw new InvalidOperationException($"重建 VStringPool 內部長度錯誤：{p} != {desiredPlainLen}");
+            throw new InvalidOperationException($"重建 VStringPool 内部长度错误：{p} != {desiredPlainLen}");
 
         // 6. Encrypt & GF(2) CRC32-patch inside unreferenced hash padding
         byte[] candidate = MmapCodec.Encode(plain, originalEncrypted.AsSpan(0, MmapCodec.HeaderSize));
         int fixupOffset = MmapCodec.HeaderSize + (int)usedHashBytes;
         if (!Crc32Util.PatchCrc32(candidate, origCrc, fixupOffset))
-            throw new InvalidOperationException("VStringPool CRC32 配平失敗。");
+            throw new InvalidOperationException("VStringPool CRC32 补平失败。");
 
         // 7. Quick roundtrip sanity check on decoded pool
         byte[] checkPlain = MmapCodec.Decode(candidate);
         var checkPool = new VStringPool(checkPlain);
         if (checkPool.Count != newCount || checkPool.Capacity != cap)
-            throw new InvalidOperationException("VStringPool 回讀驗證失敗。");
+            throw new InvalidOperationException("VStringPool 回读验证失败。");
         if (additions.Count > 0)
         {
             int lastIdx = newCount - 1;
             if (checkPool.GetString(lastIdx) != additions[^1].Text ||
                 checkPool.Lookup(additions[^1].Hash, additions[^1].Text) != lastIdx)
-                throw new InvalidOperationException("VStringPool 新增字串回讀驗證失敗。");
+                throw new InvalidOperationException("VStringPool 添加字符串回读验证失败。");
         }
 
         return new PoolRebuildResult(candidate, origCount, newCount, additions.Count, cap, (int)padding, origCrc);

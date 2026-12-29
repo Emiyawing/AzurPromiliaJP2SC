@@ -3,13 +3,13 @@ using System.IO;
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
-using AzurPromiliaJP2TC.Core;
+using AzurPromiliaJP2SC.Core;
 using Microsoft.Win32;
 
-namespace AzurPromiliaJP2TC.Services;
+namespace AzurPromiliaJP2SC.Services;
 
 /// <summary>
-/// 遊戲路徑自動辨識、版本偵測、程序佔用檢查與雜湊工具。
+/// 游戏路径自动辨识、版本侦测、进程占用检查与哈希工具。
 /// </summary>
 public static class GamePathHelper
 {
@@ -24,46 +24,51 @@ public static class GamePathHelper
                 return raw.StartsWith('v') ? raw : "v" + raw;
             }
             var v = Assembly.GetExecutingAssembly().GetName().Version;
-            return v != null ? $"v{v.Major}.{v.Minor}" : "v1.2";
+            return v != null ? $"v{v.Major}.{v.Minor}" : "v1.0";
         }
     }
 
     public static string WorkDir => AppContext.BaseDirectory.TrimEnd('\\', '/');
     public static string LanguagePackDir => Path.Combine(WorkDir, "LanguagePack");
     public static string BackupDir => Path.Combine(WorkDir, "Backup");
-    public static string NoFogBackupDir => Path.Combine(WorkDir, "Backup_NoFog");
     public static string ConfigPath => Path.Combine(WorkDir, "config.json");
     public static string LogsDir => Path.Combine(WorkDir, "logs");
 
     /// <summary>
-    /// 支援使用者選取港台服根目錄（AzurPromilia_TC_game）或直接選取資料夾（AzurPromilia_Data）。
+    /// 国服客户端文件夹：可以直接选 *_Data，也可以选它的上一层或再上一层。
     /// </summary>
-    public static (string RootDir, string DataDir)? ResolveTcDataDir(string? inputPath)
+    public static (string RootDir, string DataDir)? ResolveCnDataDir(string? inputPath)
     {
         if (string.IsNullOrWhiteSpace(inputPath) || !Directory.Exists(inputPath))
             return null;
 
+        static bool IsCandidate(string dir) =>
+            Path.GetFileName(dir).EndsWith("_Data", StringComparison.OrdinalIgnoreCase) &&
+            !Path.GetFileName(dir).Equals("AzurPromiliaJP_Data", StringComparison.OrdinalIgnoreCase) &&
+            IsValidDataDir(dir);
+
         string full = Path.GetFullPath(inputPath).TrimEnd('\\', '/');
-        if (IsValidDataDir(full) && !Path.GetFileName(full).Equals("AzurPromiliaJP_Data", StringComparison.OrdinalIgnoreCase))
+        if (IsCandidate(full))
+            return (Directory.GetParent(full)?.FullName ?? full, full);
+
+        try
         {
-            string parent = Directory.GetParent(full)?.FullName ?? full;
-            return (parent, full);
+            foreach (string child in Directory.GetDirectories(full))
+            {
+                if (IsCandidate(child)) return (full, child);
+            }
+            foreach (string child in Directory.GetDirectories(full))
+            {
+                foreach (string inner in Directory.GetDirectories(child, "*_Data"))
+                    if (IsCandidate(inner)) return (child, inner);
+            }
         }
-
-        string direct = Path.Combine(full, "AzurPromilia_Data");
-        if (IsValidDataDir(direct))
-            return (full, direct);
-
-        // Also support selecting launcher parent folder containing AzurPromilia_TC_game
-        string nested = Path.Combine(full, "AzurPromilia_TC_game", "AzurPromilia_Data");
-        if (IsValidDataDir(nested))
-            return (Path.Combine(full, "AzurPromilia_TC_game"), nested);
-
+        catch (UnauthorizedAccessException) { }
         return null;
     }
 
     /// <summary>
-    /// 支援使用者選取日服根目錄（AZUPRO_JP）或直接選取資料夾（AzurPromiliaJP_Data）。
+    /// 支持用户选取日服根目录（AZUPRO_JP）或直接选取文件夹（AzurPromiliaJP_Data）。
     /// </summary>
     public static (string RootDir, string DataDir)? ResolveJpDataDir(string? inputPath)
     {
@@ -130,7 +135,7 @@ public static class GamePathHelper
         return (resVer, builtinVer);
     }
 
-    public static string? AutoDetectInstallFolder(bool isJp)
+    public static string? AutoDetectJpFolder()
     {
         var roots = new List<string>();
         var seenRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -210,28 +215,16 @@ public static class GamePathHelper
         AddRoot(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86));
         AddRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 
-        string[] relatives = isJp
-            ? new[]
-            {
-                "",
-                "AZUPRO_JP",
-                @"YostarGames\AZUPRO_JP",
-                @"Games\YostarGames\AZUPRO_JP",
-                @"Game\YostarGames\AZUPRO_JP",
-                @"Games\AZUPRO_JP",
-                @"Game\AZUPRO_JP"
-            }
-            : new[]
-            {
-                "",
-                "AzurPromilia_TC_game",
-                @"AzurPromilia_TC\AzurPromilia_TC_game",
-                @"YostarGames\AzurPromilia_TC_game",
-                @"Games\AzurPromilia_TC\AzurPromilia_TC_game",
-                @"Game\AzurPromilia_TC\AzurPromilia_TC_game",
-                @"Games\AzurPromilia_TC_game",
-                @"Game\AzurPromilia_TC_game"
-            };
+        string[] relatives =
+        {
+            "",
+            "AZUPRO_JP",
+            @"YostarGames\AZUPRO_JP",
+            @"Games\YostarGames\AZUPRO_JP",
+            @"Game\YostarGames\AZUPRO_JP",
+            @"Games\AZUPRO_JP",
+            @"Game\AZUPRO_JP"
+        };
 
         var seenCandidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string r in roots)
@@ -240,7 +233,7 @@ public static class GamePathHelper
             {
                 string cand = string.IsNullOrEmpty(rel) ? r : Path.Combine(r, rel);
                 if (!seenCandidates.Add(cand)) continue;
-                var resolved = isJp ? ResolveJpDataDir(cand) : ResolveTcDataDir(cand);
+                var resolved = ResolveJpDataDir(cand);
                 if (resolved != null) return resolved.Value.RootDir;
             }
         }
@@ -249,13 +242,13 @@ public static class GamePathHelper
 
     public static void AssertJpGameNotRunning()
     {
-        foreach (string procName in new[] { "AzurPromiliaJP", "AzurPromiliaJP_Gamelauncher" })
+        foreach (string procName in new[] { "AzurPromiliaJP", "AZUPRO_JP_Gamelauncher", "AzurPromiliaJP_Gamelauncher" })
         {
             var procs = Process.GetProcessesByName(procName);
             try
             {
                 if (procs.Length > 0)
-                    throw new InvalidOperationException($"偵測到日服遊戲或啟動器正在執行（{procName}.exe），請先完全關閉遊戲與系統匣背景程式後再操作。");
+                    throw new InvalidOperationException($"日服游戏或启动器还在运行（{procName}.exe）。请先退出游戏，再到右下角托盘图标里退出启动器，然后重试。");
             }
             finally
             {
@@ -277,7 +270,7 @@ public static class GamePathHelper
         {
             long needMb = (long)Math.Ceiling(needed / (1024.0 * 1024.0));
             long availMb = drive.AvailableFreeSpace / (1024 * 1024);
-            throw new IOException($"磁碟空間不足（{drive.Name}）：需要約 {needMb:N0} MB，目前僅剩 {availMb:N0} MB。");
+            throw new IOException($"磁盘空间不足（{drive.Name}）：需要约 {needMb:N0} MB，目前仅剩 {availMb:N0} MB。");
         }
     }
 
@@ -295,7 +288,7 @@ public static class GamePathHelper
         string baseFull = Path.GetFullPath(rootDir).TrimEnd('\\', '/');
         string combined = Path.GetFullPath(Path.Combine(baseFull, relativePath.Replace('/', Path.DirectorySeparatorChar)));
         if (!combined.StartsWith(baseFull + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidOperationException($"非法相對路徑：{relativePath}");
+            throw new InvalidOperationException($"非法相对路径：{relativePath}");
         return combined;
     }
 }

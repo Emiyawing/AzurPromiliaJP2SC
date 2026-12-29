@@ -1,30 +1,26 @@
 using System.IO;
 using System.IO.Compression;
 using System.Text;
-using System.Text.Json.Serialization;
 
-namespace AzurPromiliaJP2TC.Services;
+namespace AzurPromiliaJP2SC.Services;
 
 public sealed class AppConfig
 {
-    public string? LastTcGamePath { get; set; }
+    public string? LastCnGamePath { get; set; }
     public string? LastJpGamePath { get; set; }
 }
 
 public sealed class LanguagePackMetadata
 {
     public int FormatVersion { get; set; } = 1;
-    public string SourceRegion { get; set; } = "TC";
+    public string SourceRegion { get; set; } = "CN";
+    /// <summary>语言包取自国服的哪个资源版本。</summary>
     public string ResourceVersion { get; set; } = "";
-    public string BuiltinVersion { get; set; } = "";
-    public DateTimeOffset ExtractedAt { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
     public int LanguageTableCount { get; set; }
     public int TotalRowCount { get; set; }
     public int UniqueStringCount { get; set; }
     public int StaticTextCount { get; set; }
-    public bool HasBuiltInLangCsv { get; set; }
-    public bool HasUpdatableBuiltInLangCsv { get; set; }
-    public bool HasFonts { get; set; }
     public Dictionary<string, string> FileSha256 { get; set; } = new();
 }
 
@@ -56,6 +52,8 @@ public enum JpPatchState
     Original,
     Patched,
     PatchedDifferentPack,
+    /// <summary>已经是中文，但这里没有对应的备份：装的是别的补丁，或者工具换了文件夹。</summary>
+    PatchedElsewhere,
     GameUpdatedSinceBackup,
     IncompleteOrMixed
 }
@@ -74,60 +72,16 @@ public sealed class JpInstallInspection
     public string Summary { get; set; } = "";
 }
 
-public sealed class NoFogBackupManifest
-{
-    public int FormatVersion { get; set; } = 1;
-    public string JpDataDir { get; set; } = "";
-    public string JpResourceVersion { get; set; } = "";
-    public string JpBuiltinVersion { get; set; } = "";
-    public DateTimeOffset CreatedAt { get; set; }
-    public bool CommitCompleted { get; set; }
-    public int PatchedSegmentCount { get; set; }
-    public int PatchedObjectCount { get; set; }
-    public List<BackupFileRecord> Files { get; set; } = new();
-}
-
-public enum JpNoFogState
-{
-    NotSelected,
-    InvalidFolder,
-    Original,
-    Applied,
-    AppliedWithoutBackup,
-    GameUpdatedSinceBackup,
-    IncompleteOrMixed
-}
-
-public sealed class JpNoFogInspection
-{
-    public JpNoFogState State { get; set; }
-    public string JpRootDir { get; set; } = "";
-    public string JpDataDir { get; set; } = "";
-    public string ResourceVersion { get; set; } = "";
-    public string BuiltinVersion { get; set; } = "";
-    public bool HasBackup { get; set; }
-    public string BackupJpVersion { get; set; } = "";
-    public DateTimeOffset? BackupTime { get; set; }
-    public int PatchedFileCount { get; set; }
-    public int PatchedSegmentCount { get; set; }
-    public int PatchedObjectCount { get; set; }
-    public string Summary { get; set; } = "";
-}
-
-public sealed class NoFogApplyResult
-{
-    public bool AlreadyFullyApplied { get; init; }
-    public int NewlyPatchedFileCount { get; init; }
-    public int NewlyPatchedSegmentCount { get; init; }
-    public int NewlyPatchedObjectCount { get; init; }
-    public int AlreadyAppliedFileCount { get; init; }
-    public int AlreadyAppliedSegmentCount { get; init; }
-    public int AlreadyAppliedObjectCount { get; init; }
-    public int PreservedBackupFileCount { get; init; }
-    public int TotalBackupFileCount { get; init; }
-}
-
 public sealed record OperationProgress(double Percent, string Stage, string? LogLine = null);
+
+/// <summary>套用补丁后的统计，供界面与命令行显示。</summary>
+public sealed class ApplyResult
+{
+    public int JpTextRows { get; init; }
+    public int ReplacedRows { get; init; }
+    public int UntranslatedRows { get; init; }
+    public int FileCount { get; init; }
+}
 
 public sealed class ExtractedTableData
 {
@@ -136,7 +90,7 @@ public sealed class ExtractedTableData
 }
 
 /// <summary>
-/// 精簡二進位 GZip 編解碼器：將港台服 357 張語言表與官方雜湊值壓縮保存為單一 ~2MB 檔案。
+/// 语言表的精简二进制格式（GZip）：先存不重复的文字和官方哈希，再存每张表的「行号 → 文字序号」。
 /// </summary>
 public static class PortableTablePackIO
 {
@@ -146,7 +100,7 @@ public static class PortableTablePackIO
     public static void WriteCompressed(string filePath, ExtractedTableData data)
     {
         using var fs = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None, 65536);
-        using var gz = new GZipStream(fs, CompressionLevel.Optimal);
+        using var gz = new GZipStream(fs, CompressionLevel.SmallestSize);
         using var bw = new BinaryWriter(gz, Encoding.UTF8);
 
         bw.Write(Magic);
@@ -178,10 +132,10 @@ public static class PortableTablePackIO
         using var br = new BinaryReader(gz, Encoding.UTF8);
 
         if (br.ReadUInt32() != Magic)
-            throw new InvalidDataException("語言包表格檔案格式不符。");
+            throw new InvalidDataException("语言包文字表的格式不对。");
         int ver = br.ReadInt32();
         if (ver != Version)
-            throw new InvalidDataException($"不支援的語言包表格版本：{ver}");
+            throw new InvalidDataException($"不支持的语言包版本：{ver}");
 
         int strCount = br.ReadInt32();
         var strings = new List<(ulong, string)>(strCount);

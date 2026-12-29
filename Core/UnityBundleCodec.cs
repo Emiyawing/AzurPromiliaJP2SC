@@ -3,7 +3,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 public sealed record UnityBundleNode(string Name, uint Flags, byte[] Data);
 
@@ -21,11 +21,11 @@ public sealed class UnityBundleData
 }
 
 /// <summary>
-/// UnityFS + UnityCN (flags &amp; 0x400) 資產封包解包、重打包與固定槽位 CRC32 配平器。
+/// UnityFS + UnityCN (flags &amp; 0x400) 资产资源包解包、重打包与固定槽位 CRC32 补平器。
 /// </summary>
 public static class UnityBundleCodec
 {
-    // Verified Azur Promilia UnityCN encryption header SHA-256 (identical across JP and TC)
+    // Verified Azur Promilia UnityCN encryption header SHA-256 (identical across all regional clients)
     private const string ExpectedEncHeaderHex =
         "0000000048EDBEAAA55CA0CBD6960C180BB50D39712E4D2A51364D2B4723607D605E3C3400" +
         "6AEA96AC429D18518FB23D4FF7AC3E4F712E4D2A51364D2B4723607D605E3C3400";
@@ -132,7 +132,7 @@ public static class UnityBundleCodec
     public static UnityBundleData Unpack(ReadOnlySpan<byte> raw)
     {
         if (raw.Length < 48 || !raw[..8].SequenceEqual(UnityFsMagic))
-            throw new InvalidDataException("檔案區段不是有效的 UnityFS 封包。");
+            throw new InvalidDataException("文件区段不是有效的 UnityFS 资源包。");
 
         int p = 8;
         p += 4; // format version
@@ -150,7 +150,7 @@ public static class UnityBundleCodec
         {
             encHeader = raw.Slice(p, 70).ToArray();
             if (!string.Equals(Convert.ToHexString(encHeader), ExpectedEncHeaderHex, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("UnityCN 封包加密檔頭與預期不符。");
+                throw new InvalidDataException("UnityCN 资源包加密文件头与预期不符。");
             p += 70;
         }
 
@@ -161,7 +161,7 @@ public static class UnityBundleCodec
         {
             0 => compInfo.ToArray(),
             2 or 3 => Lz4Codec.DecompressBlock(compInfo, (int)uncompInfoSize),
-            _ => throw new NotSupportedException($"不支援的 UnityFS blocksInfo 壓縮類型：{flags & 0x3F}")
+            _ => throw new NotSupportedException($"不支持的 UnityFS blocksInfo 压缩类型：{flags & 0x3F}")
         };
 
         byte[] dataHash = info[..16];
@@ -198,7 +198,7 @@ public static class UnityBundleCodec
             }
             else
             {
-                throw new NotSupportedException($"不支援的 UnityFS 區塊壓縮旗標：0x{bf:X4}");
+                throw new NotSupportedException($"不支持的 UnityFS 区块压缩旗标：0x{bf:X4}");
             }
             origBlocks.Add(new UnityOriginalBlock(outPos, u, bf, slice.ToArray(), dec));
             Buffer.BlockCopy(dec, 0, allData, outPos, u);
@@ -234,9 +234,118 @@ public static class UnityBundleCodec
         };
     }
 
+    private sealed record PackedBundle(byte[][] Blocks, byte[] Head, byte[] InfoComp, int InfoStart, int DataStart, long TotalLength);
+
+    /// <summary>逐块压缩并排好各部分的位置。内容和位置都没变的块直接沿用原来的压缩数据。</summary>
+    private static PackedBundle Pack(UnityBundleData bundle, byte[] plainAll, long slotSize, int blockSize, bool optimal)
+    {
+        int blockCount = (plainAll.Length + blockSize - 1) / blockSize;
+        var compBlocks = new byte[blockCount][];
+        var blockEntries = new (uint Uncomp, uint Comp, ushort Flags)[blockCount];
+        bool useUnityCn = bundle.EncHeader.Length == 70;
+
+        Parallel.For(0, blockCount, i =>
+        {
+            int start = i * blockSize;
+            int uLen = Math.Min(blockSize, plainAll.Length - start);
+            ReadOnlySpan<byte> chunk = plainAll.AsSpan(start, uLen);
+
+            if (i < bundle.OriginalBlocks.Count)
+            {
+                var origBlk = bundle.OriginalBlocks[i];
+                if (origBlk.UncompressedOffset == start &&
+                    origBlk.UncompressedSize == uLen &&
+                    origBlk.UncompressedData.AsSpan().SequenceEqual(chunk))
+                {
+                    compBlocks[i] = origBlk.CompressedData;
+                    blockEntries[i] = ((uint)uLen, (uint)origBlk.CompressedData.Length, origBlk.Flags);
+                    return;
+                }
+            }
+
+            byte[] c = optimal ? Lz4Codec.CompressBlockOptimal(chunk) : Lz4Codec.CompressBlockHC(chunk);
+            if (c.Length >= uLen)
+            {
+                compBlocks[i] = chunk.ToArray();
+                blockEntries[i] = ((uint)uLen, (uint)uLen, 0);
+            }
+            else if (useUnityCn)
+            {
+                compBlocks[i] = EncryptUnityCnLz4Block(c, i);
+                blockEntries[i] = ((uint)uLen, (uint)compBlocks[i].Length, 0x0103);
+            }
+            else
+            {
+                compBlocks[i] = c;
+                blockEntries[i] = ((uint)uLen, (uint)c.Length, 0x0003);
+            }
+        });
+
+        // blocksInfo + directoryInfo
+        using var infoMs = new MemoryStream(20 + blockCount * 10 + 256);
+        infoMs.Write(bundle.UncompressedDataHash);
+        Span<byte> tmp = stackalloc byte[10];
+        BinaryPrimitives.WriteInt32BigEndian(tmp, blockCount);
+        infoMs.Write(tmp[..4]);
+        for (int i = 0; i < blockCount; i++)
+        {
+            BinaryPrimitives.WriteUInt32BigEndian(tmp[0..4], blockEntries[i].Uncomp);
+            BinaryPrimitives.WriteUInt32BigEndian(tmp[4..8], blockEntries[i].Comp);
+            BinaryPrimitives.WriteUInt16BigEndian(tmp[8..10], blockEntries[i].Flags);
+            infoMs.Write(tmp);
+        }
+        BinaryPrimitives.WriteInt32BigEndian(tmp, bundle.Nodes.Count);
+        infoMs.Write(tmp[..4]);
+        Span<byte> nodeBuf = stackalloc byte[20];
+        long nodeOffset = 0;
+        foreach (var n in bundle.Nodes)
+        {
+            BinaryPrimitives.WriteInt64BigEndian(nodeBuf[0..8], nodeOffset);
+            BinaryPrimitives.WriteInt64BigEndian(nodeBuf[8..16], n.Data.Length);
+            BinaryPrimitives.WriteUInt32BigEndian(nodeBuf[16..20], n.Flags);
+            infoMs.Write(nodeBuf);
+            infoMs.Write(Encoding.UTF8.GetBytes(n.Name));
+            infoMs.WriteByte(0);
+            nodeOffset += n.Data.Length;
+        }
+
+        byte[] infoPlain = infoMs.ToArray();
+        byte[] infoComp = optimal ? Lz4Codec.CompressBlockOptimal(infoPlain) : Lz4Codec.CompressBlockHC(infoPlain);
+
+        byte[] head = (byte[])bundle.HeaderPrefix.Clone();
+        uint newFlags = useUnityCn ? 0x0643u : 0x0243u;
+        BinaryPrimitives.WriteInt64BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos, 8), slotSize);
+        BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos + 8, 4), (uint)infoComp.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos + 12, 4), (uint)infoPlain.Length);
+        BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos + 16, 4), newFlags);
+
+        int infoStart = (head.Length + bundle.EncHeader.Length + 15) & ~15;
+        int dataStart = (infoStart + infoComp.Length + 15) & ~15;
+        return new PackedBundle(compBlocks, head, infoComp, infoStart, dataStart, dataStart + compBlocks.Sum(b => (long)b.Length));
+    }
+
+    private static byte[] JoinNodes(UnityBundleData bundle)
+    {
+        byte[] all = new byte[bundle.Nodes.Sum(n => (long)n.Data.Length)];
+        int cursor = 0;
+        foreach (var n in bundle.Nodes)
+        {
+            Buffer.BlockCopy(n.Data, 0, all, cursor, n.Data.Length);
+            cursor += n.Data.Length;
+        }
+        return all;
+    }
+
+    /// <summary>按常规压缩重打包之后的大小（和 RepackFixedSlot 用同一份代码，只是不写出文件）。</summary>
+    public static long MeasurePackedSize(UnityBundleData bundle, int blockSize = 131072) =>
+        Pack(bundle, JoinNodes(bundle), 0, blockSize, optimal: false).TotalLength;
+
+    // 最优压缩很慢（128 KB 要几秒），只用来挤最后一点空间，太大的资源包不走这条路
+    private const int MaxOptimalInput = 8 * 1024 * 1024;
+
     /// <summary>
-    /// 將修改後的 UnityBundleData 重打包回固定大小 slot，採用 UnityCN LZ4HC 加密並在檔頭對齊縫隙中完成 GF(2) CRC32 配平。
-    /// 若啟用 useOptimalLz4，或標準壓縮超出原槽位容量時，會自動改用精確最優 LZ4 壓縮以取得最高壓縮率。
+    /// 将修改后的 UnityBundleData 重打包回固定大小 slot，采用 UnityCN LZ4HC 加密并在文件头的对齐空隙里完成 GF(2) CRC32 补平。
+    /// 若激活 useOptimalLz4，或标准压缩超出原槽位容量时，会自动改用精确最优 LZ4 压缩以取得最高压缩率。
     /// </summary>
     public static byte[] RepackFixedSlot(
         UnityBundleData bundle,
@@ -246,166 +355,48 @@ public static class UnityBundleCodec
     {
         int slotSize = originalSegment.Length;
         uint targetCrc = Crc32Util.Compute(originalSegment);
+        byte[] plainAll = JoinNodes(bundle);
 
-        // Concatenate all nodes in order
-        long totalLen = 0;
-        foreach (var n in bundle.Nodes) totalLen += n.Data.Length;
-        byte[] plainAll = new byte[totalLen];
-        long cursor = 0;
-        var nodeRanges = new List<(long Off, long Sz, uint Flags, string Name)>(bundle.Nodes.Count);
-        foreach (var n in bundle.Nodes)
+        var packed = Pack(bundle, plainAll, slotSize, blockSize, useOptimalLz4);
+        if (packed.TotalLength > slotSize && !useOptimalLz4 && plainAll.Length <= MaxOptimalInput)
+            packed = Pack(bundle, plainAll, slotSize, blockSize, optimal: true);
+        long actualLen = packed.TotalLength;
+        if (actualLen > slotSize)
+            throw new InvalidOperationException($"UnityFS 资源包重打包后超出原槽位容量：{actualLen:N0} > {slotSize:N0}（超出 {actualLen - slotSize:N0} bytes）。");
+
+        // Determine safe 4-byte CRC fixup location:
+        // Prefer alignment padding after encHeader (14 bytes for standard 44+70=114 header -> 128),
+        // or trailing zero padding after last block if >= 4 bytes!
+        int afterEnc = packed.Head.Length + bundle.EncHeader.Length;
+        int fixupPos;
+        if (packed.InfoStart - afterEnc >= 4)
+            fixupPos = afterEnc;
+        else if (slotSize - actualLen >= 4)
+            fixupPos = (int)actualLen;
+        else
+            throw new InvalidOperationException("UnityFS 资源包缺少至少 4 bytes 的对齐或尾端空间供 CRC32 补平。");
+
+        byte[] result = new byte[slotSize];
+        Buffer.BlockCopy(packed.Head, 0, result, 0, packed.Head.Length);
+        Buffer.BlockCopy(bundle.EncHeader, 0, result, packed.Head.Length, bundle.EncHeader.Length);
+        Buffer.BlockCopy(packed.InfoComp, 0, result, packed.InfoStart, packed.InfoComp.Length);
+        int wp = packed.DataStart;
+        foreach (byte[] block in packed.Blocks)
         {
-            Buffer.BlockCopy(n.Data, 0, plainAll, (int)cursor, n.Data.Length);
-            nodeRanges.Add((cursor, n.Data.Length, n.Flags, n.Name));
-            cursor += n.Data.Length;
+            Buffer.BlockCopy(block, 0, result, wp, block.Length);
+            wp += block.Length;
         }
-
-        byte[] BuildAndPack(bool optimal)
-        {
-            int blockCount = (int)((totalLen + blockSize - 1) / blockSize);
-            var compBlocks = new byte[blockCount][];
-            var blockEntries = new (uint Uncomp, uint Comp, ushort Flags)[blockCount];
-            bool useUnityCn = bundle.EncHeader.Length == 70;
-
-            void CompressOneBlock(int i)
-            {
-                int start = i * blockSize;
-                int uLen = (int)Math.Min(blockSize, totalLen - start);
-                ReadOnlySpan<byte> chunk = plainAll.AsSpan(start, uLen);
-
-                // Fast-path: reuse original encrypted/compressed block verbatim if block index, offset, size & plaintext are unchanged!
-                if (i < bundle.OriginalBlocks.Count)
-                {
-                    var origBlk = bundle.OriginalBlocks[i];
-                    if (origBlk.UncompressedOffset == start &&
-                        origBlk.UncompressedSize == uLen &&
-                        origBlk.UncompressedData.AsSpan().SequenceEqual(chunk))
-                    {
-                        compBlocks[i] = origBlk.CompressedData;
-                        blockEntries[i] = ((uint)uLen, (uint)origBlk.CompressedData.Length, origBlk.Flags);
-                        return;
-                    }
-                }
-
-                byte[] c = optimal ? Lz4Codec.CompressBlockOptimal(chunk) : Lz4Codec.CompressBlockHC(chunk);
-                if (c.Length >= uLen)
-                {
-                    compBlocks[i] = chunk.ToArray();
-                    blockEntries[i] = ((uint)uLen, (uint)uLen, 0);
-                }
-                else if (useUnityCn)
-                {
-                    compBlocks[i] = EncryptUnityCnLz4Block(c, i);
-                    blockEntries[i] = ((uint)uLen, (uint)compBlocks[i].Length, 0x0103);
-                }
-                else
-                {
-                    compBlocks[i] = c;
-                    blockEntries[i] = ((uint)uLen, (uint)c.Length, 0x0003);
-                }
-            }
-
-            if (blockCount > 1)
-                Parallel.For(0, blockCount, CompressOneBlock);
-            else if (blockCount == 1)
-                CompressOneBlock(0);
-
-            // Build blocksInfo
-            using var infoMs = new MemoryStream(20 + blockCount * 10 + 256);
-            infoMs.Write(bundle.UncompressedDataHash);
-            Span<byte> tmp = stackalloc byte[10];
-            BinaryPrimitives.WriteInt32BigEndian(tmp, blockCount);
-            infoMs.Write(tmp[..4]);
-            for (int i = 0; i < blockCount; i++)
-            {
-                BinaryPrimitives.WriteUInt32BigEndian(tmp[0..4], blockEntries[i].Uncomp);
-                BinaryPrimitives.WriteUInt32BigEndian(tmp[4..8], blockEntries[i].Comp);
-                BinaryPrimitives.WriteUInt16BigEndian(tmp[8..10], blockEntries[i].Flags);
-                infoMs.Write(tmp);
-            }
-            BinaryPrimitives.WriteInt32BigEndian(tmp, nodeRanges.Count);
-            infoMs.Write(tmp[..4]);
-            Span<byte> nodeBuf = stackalloc byte[20];
-            foreach (var nr in nodeRanges)
-            {
-                BinaryPrimitives.WriteInt64BigEndian(nodeBuf[0..8], nr.Off);
-                BinaryPrimitives.WriteInt64BigEndian(nodeBuf[8..16], nr.Sz);
-                BinaryPrimitives.WriteUInt32BigEndian(nodeBuf[16..20], nr.Flags);
-                infoMs.Write(nodeBuf);
-                infoMs.Write(Encoding.UTF8.GetBytes(nr.Name));
-                infoMs.WriteByte(0);
-            }
-
-            byte[] infoPlain = infoMs.ToArray();
-            byte[] infoComp = optimal ? Lz4Codec.CompressBlockOptimal(infoPlain) : Lz4Codec.CompressBlockHC(infoPlain);
-
-            // Assemble final UnityFS bundle
-            byte[] head = (byte[])bundle.HeaderPrefix.Clone();
-            uint newFlags = useUnityCn ? 0x0643u : 0x0243u;
-            BinaryPrimitives.WriteInt64BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos, 8), slotSize);
-            BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos + 8, 4), (uint)infoComp.Length);
-            BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos + 12, 4), (uint)infoPlain.Length);
-            BinaryPrimitives.WriteUInt32BigEndian(head.AsSpan(bundle.HeaderSizeFieldPos + 16, 4), newFlags);
-
-            int afterEnc = head.Length + bundle.EncHeader.Length;
-            int pad1 = (-afterEnc) & 15;
-            int infoStart = afterEnc + pad1;
-            int afterInfo = infoStart + infoComp.Length;
-            int pad2 = (-afterInfo) & 15;
-            int dataStart = afterInfo + pad2;
-
-            long compressedBodyLen = 0;
-            for (int i = 0; i < blockCount; i++) compressedBodyLen += compBlocks[i].Length;
-            long actualLen = dataStart + compressedBodyLen;
-
-            if (actualLen > slotSize)
-            {
-                if (!optimal) return Array.Empty<byte>(); // signal retry with optimal LZ4
-                throw new InvalidOperationException($"UnityFS 封包重打包後超出原槽位容量：{actualLen:N0} > {slotSize:N0}（超出 {actualLen - slotSize:N0} bytes）。");
-            }
-
-            // Determine safe 4-byte CRC fixup location:
-            // Prefer alignment padding after encHeader (14 bytes for standard 44+70=114 header -> 128),
-            // or trailing zero padding after last block if >= 4 bytes!
-            int fixupPos;
-            if (pad1 >= 4)
-                fixupPos = afterEnc;
-            else if (slotSize - actualLen >= 4)
-                fixupPos = (int)actualLen;
-            else
-                throw new InvalidOperationException("UnityFS 封包缺少至少 4 bytes 的對齊或尾端空間供 CRC32 配平。");
-
-            byte[] output = new byte[slotSize];
-            Buffer.BlockCopy(head, 0, output, 0, head.Length);
-            if (bundle.EncHeader.Length > 0)
-                Buffer.BlockCopy(bundle.EncHeader, 0, output, head.Length, bundle.EncHeader.Length);
-            Buffer.BlockCopy(infoComp, 0, output, infoStart, infoComp.Length);
-
-            int wp = dataStart;
-            for (int i = 0; i < blockCount; i++)
-            {
-                Buffer.BlockCopy(compBlocks[i], 0, output, wp, compBlocks[i].Length);
-                wp += compBlocks[i].Length;
-            }
-
-            if (!Crc32Util.PatchCrc32(output, targetCrc, fixupPos))
-                throw new InvalidOperationException("UnityFS 封包 CRC32 配平失敗。");
-
-            return output;
-        }
-
-        byte[] result = BuildAndPack(useOptimalLz4);
-        if (result.Length == 0)
-            result = BuildAndPack(optimal: true);
+        if (!Crc32Util.PatchCrc32(result, targetCrc, fixupPos))
+            throw new InvalidOperationException("UnityFS 资源包 CRC32 补平失败。");
 
         // Full roundtrip verification
         var verify = Unpack(result);
         if (verify.Nodes.Count != bundle.Nodes.Count)
-            throw new InvalidOperationException("UnityFS 回讀驗證失敗：節點數不符。");
+            throw new InvalidOperationException("UnityFS 回读验证失败：节点数不符。");
         for (int i = 0; i < verify.Nodes.Count; i++)
         {
             if (!verify.Nodes[i].Data.AsSpan().SequenceEqual(bundle.Nodes[i].Data))
-                throw new InvalidOperationException($"UnityFS 回讀驗證失敗：節點 {bundle.Nodes[i].Name} 內容不一致。");
+                throw new InvalidOperationException($"UnityFS 回读验证失败：节点 {bundle.Nodes[i].Name} 内容不一致。");
         }
 
         return result;

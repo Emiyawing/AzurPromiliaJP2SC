@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Text;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 public sealed record LanguageTableRow(long Id, uint VStringKey, int ValueOffsetInPlain);
 
@@ -20,7 +20,7 @@ public sealed record TablePatchResult(
     uint OriginalCrc32);
 
 /// <summary>
-/// 解析與補丁 LRGB1001 語言表檔案（table_data.bytes），並以字典鍵值對無害置換完成 CRC32 配平。
+/// 解析与补丁 LRGB1001 语言表文件（table_data.bytes），并以字典键值对无害置换完成 CRC32 补平。
 /// </summary>
 public static class LanguageTableCodec
 {
@@ -66,12 +66,12 @@ public static class LanguageTableCodec
         ReadOnlySpan<byte> t = plain.AsSpan(start, payloadLen);
 
         if (!t[..8].SequenceEqual(TableMagic))
-            throw new InvalidDataException($"語言表魔數不符（offset={physicalOffset}）。");
+            throw new InvalidDataException($"语言表魔数不符（offset={physicalOffset}）。");
 
         uint col = BinaryPrimitives.ReadUInt32BigEndian(t.Slice(8, 4));
         uint row = BinaryPrimitives.ReadUInt32BigEndian(t.Slice(12, 4));
         if (col != 2)
-            throw new InvalidDataException($"語言表欄位數異常：{col}");
+            throw new InvalidDataException($"语言表字段数异常：{col}");
 
         int sumLens = 0;
         for (int k = 0; k < 4; k++)
@@ -81,7 +81,7 @@ public static class LanguageTableCodec
         uint stride = BinaryPrimitives.ReadUInt32LittleEndian(t.Slice(pos, 4));
         uint idBytes = BinaryPrimitives.ReadUInt32LittleEndian(t.Slice(pos + 4, 4));
         if (stride != 12 && row != 3)
-            throw new InvalidDataException($"語言表列寬異常：stride={stride}, row={row}");
+            throw new InvalidDataException($"语言表列宽异常：stride={stride}, row={row}");
 
         pos += 8 + (int)idBytes;
         int dataRowCount = (int)row - 3;
@@ -94,12 +94,12 @@ public static class LanguageTableCodec
             pos += 12;
         }
         if (pos != payloadLen)
-            throw new InvalidDataException($"語言表解析結尾不符：{pos} != {payloadLen}");
+            throw new InvalidDataException($"语言表解析结尾不符：{pos} != {payloadLen}");
         return rows;
     }
 
     /// <summary>
-    /// 將指定語系（如 jp）中符合 (tableName, rowId) 的 VString key 原地替換，並透過索引條目對置換配平 CRC32。
+    /// 将指定语系（如 jp）中符合 (tableName, rowId) 的 VString key 原地替换，并透过索引条目对置换补平 CRC32。
     /// </summary>
     public static TablePatchResult PatchTableWithCrc(
         byte[] originalEncrypted,
@@ -112,7 +112,7 @@ public static class LanguageTableCodec
         var origIndex = ReadIndex(sourcePlain);
 
         if (!origIndex.LangTables.TryGetValue(targetLang, out var langDict))
-            throw new InvalidDataException($"日服語言表中找不到語系區段：{targetLang}");
+            throw new InvalidDataException($"日服语言表中找不到语系区段：{targetLang}");
 
         int totalRows = 0;
         int replacedRows = 0;
@@ -186,14 +186,14 @@ public static class LanguageTableCodec
         // Verify dictionary mapping preserved 100%
         var afterIndex = ReadIndex(plain);
         if (afterIndex.BaseTables.Count != origIndex.BaseTables.Count)
-            throw new InvalidOperationException("語言表索引驗證失敗：基礎表數量改變。");
+            throw new InvalidOperationException("语言表索引验证失败：基础表数量改变。");
         foreach (var (k, v) in origIndex.BaseTables)
             if (!afterIndex.BaseTables.TryGetValue(k, out uint v2) || v2 != v)
-                throw new InvalidOperationException($"語言表索引驗證失敗：基礎表 {k} 偏移異常。");
+                throw new InvalidOperationException($"语言表索引验证失败：基础表 {k} 偏移异常。");
 
         candidate = MmapCodec.Encode(plain, originalEncrypted.AsSpan(0, MmapCodec.HeaderSize));
         if (candidate.Length != originalEncrypted.Length || Crc32Util.Compute(candidate) != origCrc)
-            throw new InvalidOperationException("語言表 CRC32 最終校驗失敗。");
+            throw new InvalidOperationException("语言表 CRC32 最终校验失败。");
 
         return new TablePatchResult(candidate, totalRows, replacedRows, swappedCount, rank, origCrc);
     }

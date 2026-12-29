@@ -2,10 +2,10 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Runtime.InteropServices;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 /// <summary>
-/// 純 C# 實作的標準 LZ4 區塊壓縮（Hash-Chain 高壓縮模式）與解壓縮器。
+/// 纯 C# 实作的标准 LZ4 区块压缩（Hash-Chain 高压缩模式）与解压缩器。
 /// </summary>
 public static class Lz4Codec
 {
@@ -32,7 +32,7 @@ public static class Lz4Codec
                 byte b;
                 do
                 {
-                    if (sp >= srcLen) throw new InvalidDataException("LZ4 串流截斷（litLen）。");
+                    if (sp >= srcLen) throw new InvalidDataException("LZ4 串流截断（litLen）。");
                     b = src[sp++];
                     litLen += b;
                 } while (b == 255);
@@ -46,11 +46,11 @@ public static class Lz4Codec
 
             if (sp >= srcLen) break;
 
-            if (sp + 2 > srcLen) throw new InvalidDataException("LZ4 串流截斷（offset）。");
+            if (sp + 2 > srcLen) throw new InvalidDataException("LZ4 串流截断（offset）。");
             int offset = src[sp] | (src[sp + 1] << 8);
             sp += 2;
             if (offset == 0 || offset > dp)
-                throw new InvalidDataException($"LZ4 無效偏移：{offset}（dp={dp}）");
+                throw new InvalidDataException($"LZ4 无效偏移：{offset}（dp={dp}）");
 
             int matchLen = (token & 15) + MinMatch;
             if ((token & 15) == 15)
@@ -58,14 +58,14 @@ public static class Lz4Codec
                 byte b;
                 do
                 {
-                    if (sp >= srcLen) throw new InvalidDataException("LZ4 串流截斷（matchLen）。");
+                    if (sp >= srcLen) throw new InvalidDataException("LZ4 串流截断（matchLen）。");
                     b = src[sp++];
                     matchLen += b;
                 } while (b == 255);
             }
 
             if (dp + matchLen > uncompressedSize)
-                throw new InvalidDataException($"LZ4 匹配長度越界：dp={dp}, matchLen={matchLen}, max={uncompressedSize}");
+                throw new InvalidDataException($"LZ4 匹配长度越界：dp={dp}, matchLen={matchLen}, max={uncompressedSize}");
 
             int mPos = dp - offset;
             if (offset >= matchLen)
@@ -81,12 +81,12 @@ public static class Lz4Codec
         }
 
         if (dp != uncompressedSize)
-            throw new InvalidDataException($"LZ4 解壓長度不符：{dp} != {uncompressedSize}");
+            throw new InvalidDataException($"LZ4 解压长度不符：{dp} != {uncompressedSize}");
         return dst;
     }
 
     /// <summary>
-    /// LZ4 區塊高壓縮模式（Hash-Chain + Lazy Matching），適合 128KB UnityFS 區塊與 blocksInfo。
+    /// LZ4 区块高压缩模式（Hash-Chain + Lazy Matching），适合 128KB UnityFS 区块与 blocksInfo。
     /// </summary>
     public static byte[] CompressBlockHC(ReadOnlySpan<byte> src)
     {
@@ -239,8 +239,8 @@ public static class Lz4Codec
     }
 
     /// <summary>
-    /// LZ4 精確反向動態規劃最優壓縮模式（Backward-DP Optimal Parser）。
-    /// 專為小型高壓縮比 UnityFS 封包（如攝影機 Prefab）設計，可確保修改後完美回裝原始槽位。
+    /// LZ4 精确反向动态规划最优压缩模式（Backward-DP Optimal Parser）。
+    /// 专为小型、高压缩比的 UnityFS 资源包设计，可确保修改后完美回装原始槽位。
     /// </summary>
     public static byte[] CompressBlockOptimal(ReadOnlySpan<byte> src)
     {

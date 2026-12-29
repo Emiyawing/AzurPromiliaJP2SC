@@ -2,7 +2,7 @@ using System.Buffers.Binary;
 using System.IO;
 using System.Text;
 
-namespace AzurPromiliaJP2TC.Core;
+namespace AzurPromiliaJP2SC.Core;
 
 public sealed class SerializedObjectEntry
 {
@@ -18,7 +18,7 @@ public sealed class SerializedObjectEntry
 }
 
 /// <summary>
-/// Unity SerializedFile v22 解析與重建工具，以及 Font / TextAsset / TMP_FontAsset / StaticText 領域物件編輯器。
+/// Unity SerializedFile v22 解析与重建工具，以及 Font / TextAsset / TMP_FontAsset / StaticText 领域对象编辑器。
 /// </summary>
 public sealed class SerializedFileDoc
 {
@@ -43,7 +43,7 @@ public sealed class SerializedFileDoc
     {
         uint ver = BinaryPrimitives.ReadUInt32BigEndian(raw.AsSpan(8, 4));
         if (ver < 22)
-            throw new NotSupportedException($"不支援的 Unity SerializedFile 版本：{ver}");
+            throw new NotSupportedException($"不支持的 Unity SerializedFile 版本：{ver}");
 
         uint metaSz = BinaryPrimitives.ReadUInt32BigEndian(raw.AsSpan(20, 4));
         long fileSz = BinaryPrimitives.ReadInt64BigEndian(raw.AsSpan(24, 8));
@@ -123,8 +123,38 @@ public sealed class SerializedFileDoc
     }
 
     /// <summary>
-    /// 重建 SerializedFile v22：完整保留原始中繼資料結構，僅重算物件偏移與大小。
-    /// 若指定 padToExactSize，則在檔尾補零並將 m_FileSize 設為該大小（用於 resources.assets）。
+    /// 每个对象都留在原来的位置、文件长度不变，没改动的部分和原版逐字节相同（对应的压缩块也就能原样沿用）。
+    /// 有对象变大、原位置放不下时返回 null。
+    /// </summary>
+    public byte[]? TrySaveInPlace()
+    {
+        var ordered = Objects.OrderBy(o => o.ByteStart).ThenBy(o => o.Index).ToList();
+        byte[] outBuf = (byte[])RawBytes.Clone();
+        for (int i = 0; i < ordered.Count; i++)
+        {
+            var o = ordered[i];
+            int start = (int)(DataOffset + o.ByteStart);
+            int end = i + 1 < ordered.Count ? (int)(DataOffset + ordered[i + 1].ByteStart) : RawBytes.Length;
+            if (start + o.Data.Length > end) return null;
+            uint oldSize = BinaryPrimitives.ReadUInt32LittleEndian(RawBytes.AsSpan(o.TableEntryOffset + 16, 4));
+            if (oldSize == o.Data.Length && RawBytes.AsSpan(start, o.Data.Length).SequenceEqual(o.Data)) continue;
+            Array.Clear(outBuf, start, end - start);
+            Buffer.BlockCopy(o.Data, 0, outBuf, start, o.Data.Length);
+            BinaryPrimitives.WriteUInt32LittleEndian(outBuf.AsSpan(o.TableEntryOffset + 16, 4), (uint)o.Data.Length);
+        }
+
+        var verify = Parse(outBuf);
+        for (int i = 0; i < Objects.Count; i++)
+        {
+            if (verify.Objects[i].PathId != Objects[i].PathId || !verify.Objects[i].Data.AsSpan().SequenceEqual(Objects[i].Data))
+                throw new InvalidOperationException($"SerializedFile 回读验证失败：对象 PathId={Objects[i].PathId}。");
+        }
+        return outBuf;
+    }
+
+    /// <summary>
+    /// 重建 SerializedFile v22：完整保留原始中继数据结构，仅重算对象偏移与大小。
+    /// 若指定 padToExactSize，则在文件末尾补零并将 m_FileSize 设为该大小（用于 resources.assets）。
     /// </summary>
     public byte[] Save(long? padToExactSize = null)
     {
@@ -144,7 +174,7 @@ public sealed class SerializedFileDoc
         long unpaddedTotal = DataOffset + curRelOffset;
         long finalTotal = padToExactSize ?? unpaddedTotal;
         if (finalTotal < unpaddedTotal)
-            throw new InvalidOperationException($"重建 SerializedFile 超出目標檔長：{unpaddedTotal:N0} > {finalTotal:N0}");
+            throw new InvalidOperationException($"重建 SerializedFile 超出目标长度：{unpaddedTotal:N0} > {finalTotal:N0}");
 
         byte[] outBuf = new byte[finalTotal];
         // Copy exact original header + metadata up to DataOffset
@@ -165,12 +195,12 @@ public sealed class SerializedFileDoc
         // Roundtrip sanity verification
         var verify = Parse(outBuf);
         if (verify.Objects.Count != Objects.Count)
-            throw new InvalidOperationException("SerializedFile 重建回讀驗證失敗：物件數不符。");
+            throw new InvalidOperationException("SerializedFile 重建回读验证失败：对象数不符。");
         for (int i = 0; i < Objects.Count; i++)
         {
             if (verify.Objects[i].PathId != Objects[i].PathId ||
                 verify.Objects[i].Data.Length != Objects[i].Data.Length)
-                throw new InvalidOperationException($"SerializedFile 回讀驗證失敗：物件 PathId={Objects[i].PathId}。");
+                throw new InvalidOperationException($"SerializedFile 回读验证失败：对象 PathId={Objects[i].PathId}。");
         }
 
         return outBuf;
@@ -214,7 +244,7 @@ public sealed class SerializedFileDoc
     }
 
     /// <summary>
-    /// 從 Unity Font (classId=128) 提取原始 OTF/TTF m_FontData 位元組。
+    /// 从 Unity Font (classId=128) 提取原始 OTF/TTF m_FontData 字节。
     /// </summary>
     public static byte[] ExtractFontData(byte[] fontObjData)
     {
@@ -232,7 +262,7 @@ public sealed class SerializedFileDoc
     }
 
     /// <summary>
-    /// 僅替換 Unity Font (classId=128) 中的 m_FontData，完整保留所有日服字型中繼屬性。
+    /// 仅替换 Unity Font (classId=128) 中的 m_FontData，完整保留所有日服字体中继属性。
     /// </summary>
     public static byte[] ReplaceFontData(byte[] jpFontObjData, byte[] newFontBytes)
     {
@@ -262,8 +292,8 @@ public sealed class SerializedFileDoc
     }
 
     /// <summary>
-    /// 清空 TMP_FontAsset (sdf_a00 / sdf_b00 / sdf_c00) 中的預烘焙 m_CharacterTable，
-    /// 強制 TextMeshPro 改以動態 SDF 方式由繁體字型即時渲染所有繁體字元。
+    /// 清空 TMP_FontAsset (sdf_a00 / sdf_b00 / sdf_c00) 中的预烘焙 m_CharacterTable，
+    /// 强制 TextMeshPro 改以动态 SDF 方式按替换后的简体字体实时生成字形。
     /// </summary>
     public static byte[] ClearTmpCharacterTable(byte[] sdfObjData)
     {
@@ -296,7 +326,7 @@ public sealed class SerializedFileDoc
         int firstElemType = BinaryPrimitives.ReadInt32LittleEndian(sdfObjData.AsSpan(charTablePos + 4, 4));
         uint firstScale = BinaryPrimitives.ReadUInt32LittleEndian(sdfObjData.AsSpan(charTablePos + 16, 4));
         if (firstElemType != 1 || firstScale != 0x3F800000u)
-            throw new InvalidDataException($"TMP_FontAsset m_CharacterTable 偏移校驗失敗（pos={charTablePos}, elem={firstElemType}, scale=0x{firstScale:X8}）。");
+            throw new InvalidDataException($"TMP_FontAsset m_CharacterTable 偏移校验失败（pos={charTablePos}, elem={firstElemType}, scale=0x{firstScale:X8}）。");
 
         int afterCharTable = charTablePos + 4 + charCount * 16;
         byte[] result = new byte[sdfObjData.Length - charCount * 16];
@@ -307,7 +337,7 @@ public sealed class SerializedFileDoc
     }
 
     /// <summary>
-    /// 讀取 ast_staticTextKeyConfig MonoBehaviour 中的靜態文字鍵值對。
+    /// 读取 ast_staticTextKeyConfig MonoBehaviour 中的静态文字键值对。
     /// </summary>
     public static Dictionary<string, string> ReadStaticTextPairs(byte[] objData)
     {
@@ -326,10 +356,10 @@ public sealed class SerializedFileDoc
     }
 
     /// <summary>
-    /// 將日服 ast_staticTextKeyConfig 中符合 key 的項目替換為港台服繁體文字。
+    /// 把日服 ast_staticTextKeyConfig 中 key 相同的条目换成简体中文；日服留空的条目保持留空。
     /// </summary>
     public static (byte[] NewData, int TotalCount, int ReplacedCount) PatchStaticTextPairs(
-        byte[] jpObjData, Dictionary<string, string> tcPairs)
+        byte[] jpObjData, Dictionary<string, string> scPairs)
     {
         int p = 28;
         _ = ReadAlignedString(jpObjData, ref p); // m_Name
@@ -338,16 +368,16 @@ public sealed class SerializedFileDoc
         int count = BinaryPrimitives.ReadInt32LittleEndian(jpObjData.AsSpan(p, 4)); p += 4;
 
         using var ms = new MemoryStream(jpObjData.Length);
-        ms.Write(jpObjData, 0, countPos + 4); // preserve header + m_Name + version + count
+        ms.Write(jpObjData, 0, countPos + 4); // 文件头、m_Name、version、count 原样保留
 
         int replaced = 0;
         for (int i = 0; i < count; i++)
         {
             string k = ReadAlignedString(jpObjData, ref p);
             string v = ReadAlignedString(jpObjData, ref p);
-            if (tcPairs.TryGetValue(k, out string? tcVal) && tcVal != v)
+            if (!string.IsNullOrWhiteSpace(v) && scPairs.TryGetValue(k, out string? sc) && sc != v)
             {
-                v = tcVal;
+                v = sc;
                 replaced++;
             }
             WriteAlignedString(ms, k);
@@ -361,77 +391,64 @@ public sealed class SerializedFileDoc
     }
 
     /// <summary>
-    /// 補丁 builtInLangString / updatableBuiltInLangString CSV：將 jp 欄位替換為港台服 cht 欄位（缺項時退回使用日服自身 cht 欄）。
+    /// 启动阶段文案（builtInLangString / updatableBuiltInLangString）：日服文件里自带官方简体 chs 列，直接复制到 jp 列。
     /// </summary>
-    public static (string PatchedCsv, int TotalRows, int ReplacedRows) PatchBuiltInLangCsv(string jpCsv, string tcCsv)
+    public static (string PatchedCsv, int TotalRows, int ReplacedRows) PatchBuiltInLangCsv(string jpCsv)
     {
         bool hasBom = jpCsv.StartsWith('\uFEFF');
-        string cleanJp = hasBom ? jpCsv[1..] : jpCsv;
-        string cleanTc = tcCsv.StartsWith('\uFEFF') ? tcCsv[1..] : tcCsv;
+        string clean = hasBom ? jpCsv[1..] : jpCsv;
+        var rows = ParseCsv(clean);
+        if (rows.Count == 0) return (jpCsv, 0, 0);
 
-        var tcRows = ParseCsv(cleanTc);
-        var tcMap = new Dictionary<string, string>(StringComparer.Ordinal);
-        if (tcRows.Count > 0)
-        {
-            int tcKeyCol = tcRows[0].FindIndex(h => h.Trim().Equals("key", StringComparison.OrdinalIgnoreCase));
-            int tcChtCol = tcRows[0].FindIndex(h => h.Trim().Equals("cht", StringComparison.OrdinalIgnoreCase));
-            if (tcKeyCol >= 0 && tcChtCol >= 0)
-            {
-                for (int i = 1; i < tcRows.Count; i++)
-                {
-                    var r = tcRows[i];
-                    if (r.Count > Math.Max(tcKeyCol, tcChtCol) && !string.IsNullOrEmpty(r[tcKeyCol]))
-                        tcMap[r[tcKeyCol]] = r[tcChtCol];
-                }
-            }
-        }
-
-        var jpRows = ParseCsv(cleanJp);
-        if (jpRows.Count == 0) return (jpCsv, 0, 0);
-
-        int keyCol = jpRows[0].FindIndex(h => h.Trim().Equals("key", StringComparison.OrdinalIgnoreCase));
-        int chtCol = jpRows[0].FindIndex(h => h.Trim().Equals("cht", StringComparison.OrdinalIgnoreCase));
-        int jpCol = jpRows[0].FindIndex(h => h.Trim().Equals("jp", StringComparison.OrdinalIgnoreCase));
-        if (keyCol < 0 || jpCol < 0)
-            throw new InvalidDataException("builtInLangString CSV 欄位結構不符，找不到 key 或 jp 欄。");
+        int Column(string name) => rows[0].FindIndex(h => h.Trim().Equals(name, StringComparison.OrdinalIgnoreCase));
+        int keyCol = Column("key"), scCol = Column("chs"), jpCol = Column("jp");
+        if (keyCol < 0 || scCol < 0 || jpCol < 0)
+            throw new InvalidDataException("启动文案的栏位结构和预期不符，找不到 key、chs 或 jp 列。");
 
         int total = 0, replaced = 0;
-        for (int i = 1; i < jpRows.Count; i++)
+        for (int i = 1; i < rows.Count; i++)
         {
-            var r = jpRows[i];
-            if (r.Count <= Math.Max(keyCol, jpCol)) continue;
-            string k = r[keyCol];
-            if (string.IsNullOrEmpty(k)) continue;
+            var r = rows[i];
+            if (r.Count <= Math.Max(keyCol, Math.Max(scCol, jpCol)) || r[keyCol].Length == 0) continue;
             total++;
-
-            string? replacement = null;
-            if (tcMap.TryGetValue(k, out string? tcVal) && !string.IsNullOrEmpty(tcVal))
-                replacement = tcVal;
-            else if (chtCol >= 0 && r.Count > chtCol && !string.IsNullOrEmpty(r[chtCol]))
-                replacement = r[chtCol];
-
-            if (replacement != null && replacement != r[jpCol])
+            if (!string.IsNullOrWhiteSpace(r[scCol]) && !string.IsNullOrWhiteSpace(r[jpCol]) && r[scCol] != r[jpCol])
             {
-                r[jpCol] = replacement;
+                r[jpCol] = r[scCol];
                 replaced++;
             }
         }
 
-        string lineEnding = cleanJp.Contains("\r\n") ? "\r\n" : "\n";
+        string lineEnding = clean.Contains("\r\n") ? "\r\n" : "\n";
         var sb = new StringBuilder(jpCsv.Length);
         if (hasBom) sb.Append('\uFEFF');
-        for (int i = 0; i < jpRows.Count; i++)
+        for (int i = 0; i < rows.Count; i++)
         {
             if (i > 0) sb.Append(lineEnding);
-            var r = jpRows[i];
-            for (int c = 0; c < r.Count; c++)
-            {
-                if (c > 0) sb.Append(',');
-                sb.Append(EscapeCsvField(r[c]));
-            }
+            sb.AppendJoin(',', rows[i].Select(EscapeCsvField));
         }
-        if (cleanJp.EndsWith('\n')) sb.Append(lineEnding);
+        if (clean.EndsWith('\n')) sb.Append(lineEnding);
         return (sb.ToString(), total, replaced);
+    }
+
+    /// <summary>读取启动文案里简体列用到的全部文字（用来决定字体要保留哪些字）。</summary>
+    public static IEnumerable<string> ReadBuiltInSimplifiedTexts(string jpCsv)
+    {
+        var rows = ParseCsv(jpCsv.TrimStart('\uFEFF'));
+        if (rows.Count == 0) yield break;
+        int scCol = rows[0].FindIndex(h => h.Trim().Equals("chs", StringComparison.OrdinalIgnoreCase));
+        if (scCol < 0) yield break;
+        foreach (var r in rows.Skip(1))
+            if (r.Count > scCol) yield return r[scCol];
+    }
+
+    /// <summary>启动文案的日文列里，含假名的行占多少。原版大约八成，汉化过的接近零。</summary>
+    public static double JapaneseShare(string jpCsv)
+    {
+        var rows = ParseCsv(jpCsv.TrimStart('\uFEFF'));
+        int jpCol = rows.Count == 0 ? -1 : rows[0].FindIndex(h => h.Trim().Equals("jp", StringComparison.OrdinalIgnoreCase));
+        if (jpCol < 0) return 1;
+        var texts = rows.Skip(1).Where(r => r.Count > jpCol && !string.IsNullOrWhiteSpace(r[jpCol])).Select(r => r[jpCol]).ToList();
+        return texts.Count == 0 ? 1 : (double)texts.Count(t => t.Any(c => c is >= '\u3041' and <= '\u30FA')) / texts.Count;
     }
 
     private static List<List<string>> ParseCsv(string text)
@@ -481,300 +498,5 @@ public sealed class SerializedFileDoc
         if (s.IndexOfAny(new[] { ',', '"', '\r', '\n' }) >= 0)
             return "\"" + s.Replace("\"", "\"\"") + "\"";
         return s;
-    }
-
-    // ==================== Camera Anti-Blur (NoFog) TypeTree Patcher ====================
-
-    private static readonly HashSet<string> NoFogZeroFloatFields = new(StringComparer.Ordinal)
-    {
-        "void_distance", "hide_distance", "void_npc_distance", "void_npc_radius", "voidNpcRadius"
-    };
-
-    private static readonly HashSet<string> NoFogZeroIntFields = new(StringComparer.Ordinal)
-    {
-        "void_coefficient"
-    };
-
-    private static readonly HashSet<string> NoFogMinus360FloatFields = new(StringComparer.Ordinal)
-    {
-        "void_start_angle", "void_npc_angle", "void_start_angle_mount"
-    };
-
-    private static readonly HashSet<string> NoFogMinus361FloatFields = new(StringComparer.Ordinal)
-    {
-        "void_max_angle", "void_max_angle_mount"
-    };
-
-    private readonly record struct TypeTreeNode(byte Level, byte TypeFlags, string Type, string Name, int ByteSize, uint MetaFlag);
-
-    private static string ResolveUnityCommonString(uint offset) => offset switch
-    {
-        49 => "Array",
-        55 => "Base",
-        60 => "BitField",
-        76 => "bool",
-        81 => "char",
-        138 => "double",
-        161 => "float",
-        222 => "int",
-        263 => "MonoBehaviour",
-        349 => "m_Enabled",
-        366 => "m_FileID",
-        374 => "m_GameObject",
-        427 => "m_Name",
-        490 => "m_Script",
-        564 => "PPtr<GameObject>",
-        616 => "PPtr<MonoScript>",
-        772 => "SInt16",
-        779 => "SInt32",
-        786 => "SInt64",
-        793 => "SInt8",
-        814 => "m_PathID",
-        840 => "string",
-        897 => "UInt16",
-        904 => "UInt32",
-        911 => "UInt64",
-        928 => "UInt8",
-        934 => "UInt32",
-        952 => "unsigned int",
-        981 => "vector",
-        _ => ""
-    };
-
-    /// <summary>
-    /// 依據 SerializedFile 內建的 TypeTree 動態定位並修改攝影機虛化 MonoBehaviour 欄位。
-    /// 若此檔案不含目標欄位或無須變更，回傳 null。
-    /// </summary>
-    public static byte[]? PatchCameraNoFog(byte[] cabBytes, out int patchedObjectCount) =>
-        PatchCameraNoFog(cabBytes, out patchedObjectCount, out _);
-
-    /// <summary>
-    /// 依據 SerializedFile 內建的 TypeTree 動態定位並修改攝影機虛化 MonoBehaviour 欄位，
-    /// 同時區分「本次修改的元件數」與「已處於去除虛化目標值的元件數」。
-    /// </summary>
-    public static byte[]? PatchCameraNoFog(byte[] cabBytes, out int patchedObjectCount, out int alreadyPatchedObjectCount)
-    {
-        patchedObjectCount = 0;
-        alreadyPatchedObjectCount = 0;
-        if (cabBytes.AsSpan().IndexOf("void_distance"u8) < 0)
-            return null;
-
-        var doc = Parse(cabBytes);
-
-        // Parse MonoBehaviour TypeTrees containing void_distance
-        int p = 48;
-        while (p < cabBytes.Length && cabBytes[p++] != 0) { } // unityVersion
-        p += 4; // targetPlatform
-        if (p >= cabBytes.Length || cabBytes[p++] == 0)
-            return null; // TypeTree disabled
-
-        int typeCount = BinaryPrimitives.ReadInt32LittleEndian(cabBytes.AsSpan(p, 4));
-        p += 4;
-        var typeTrees = new List<TypeTreeNode>?[typeCount];
-
-        for (int i = 0; i < typeCount; i++)
-        {
-            int cls = BinaryPrimitives.ReadInt32LittleEndian(cabBytes.AsSpan(p, 4));
-            p += 4;
-            p += 3; // isStripped + scriptTypeIndex
-            if (cls == 114) p += 16; // scriptID
-            p += 16; // oldTypeHash
-
-            int nodeCount = BinaryPrimitives.ReadInt32LittleEndian(cabBytes.AsSpan(p, 4));
-            p += 4;
-            int strBufLen = BinaryPrimitives.ReadInt32LittleEndian(cabBytes.AsSpan(p, 4));
-            p += 4;
-
-            int nodesStart = p;
-            int strStart = p + nodeCount * 32;
-            p = strStart + strBufLen;
-
-            int depCount = BinaryPrimitives.ReadInt32LittleEndian(cabBytes.AsSpan(p, 4));
-            p += 4 + depCount * 4;
-
-            if (cls == 114 && strBufLen > 0 &&
-                cabBytes.AsSpan(strStart, strBufLen).IndexOf("void_distance"u8) >= 0)
-            {
-                var nodes = new List<TypeTreeNode>(nodeCount);
-                for (int k = 0; k < nodeCount; k++)
-                {
-                    int no = nodesStart + k * 32;
-                    byte lv = cabBytes[no + 2];
-                    byte tf = cabBytes[no + 3];
-                    uint tOff = BinaryPrimitives.ReadUInt32LittleEndian(cabBytes.AsSpan(no + 4, 4));
-                    uint nOff = BinaryPrimitives.ReadUInt32LittleEndian(cabBytes.AsSpan(no + 8, 4));
-                    int bSz = BinaryPrimitives.ReadInt32LittleEndian(cabBytes.AsSpan(no + 12, 4));
-                    uint meta = BinaryPrimitives.ReadUInt32LittleEndian(cabBytes.AsSpan(no + 20, 4));
-
-                    string ReadTreeString(uint off)
-                    {
-                        if ((off & 0x80000000u) != 0)
-                            return ResolveUnityCommonString(off & 0x7FFFFFFFu);
-                        int s = strStart + (int)off;
-                        int e = s;
-                        int limit = strStart + strBufLen;
-                        while (e < limit && cabBytes[e] != 0) e++;
-                        return Encoding.ASCII.GetString(cabBytes, s, e - s);
-                    }
-
-                    nodes.Add(new TypeTreeNode(lv, tf, ReadTreeString(tOff), ReadTreeString(nOff), bSz, meta));
-                }
-                typeTrees[i] = nodes;
-            }
-        }
-
-        foreach (var obj in doc.Objects)
-        {
-            if (obj.ClassId != 114) continue;
-            var nodes = typeTrees[obj.TypeIndex];
-            if (nodes == null || nodes.Count <= 1) continue;
-
-            byte[] data = (byte[])obj.Data.Clone();
-            int op = 0;
-            int ni = 1;
-            bool hitTargetField = false;
-            while (ni < nodes.Count && op < data.Length)
-            {
-                if (!WalkAndPatchTypeTreeNode(nodes, ref ni, data, ref op, ref hitTargetField))
-                    break;
-            }
-
-            if (!data.AsSpan().SequenceEqual(obj.Data))
-            {
-                obj.Data = data;
-                patchedObjectCount++;
-            }
-            else if (hitTargetField)
-            {
-                alreadyPatchedObjectCount++;
-            }
-        }
-
-        return patchedObjectCount > 0 ? doc.Save() : null;
-    }
-
-    private static bool WalkAndPatchTypeTreeNode(List<TypeTreeNode> nodes, ref int ni, byte[] data, ref int op, ref bool hitTargetField)
-    {
-        var nd = nodes[ni];
-        int subtreeEnd = ni + 1;
-        while (subtreeEnd < nodes.Count && nodes[subtreeEnd].Level > nd.Level)
-            subtreeEnd++;
-
-        bool align = (nd.MetaFlag & 0x4000u) != 0;
-
-        if (nd.Type is "float")
-        {
-            if (op + 4 > data.Length) return false;
-            if (NoFogZeroFloatFields.Contains(nd.Name))
-            {
-                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(op, 4), BitConverter.SingleToInt32Bits(0f));
-                hitTargetField = true;
-            }
-            else if (NoFogMinus360FloatFields.Contains(nd.Name))
-            {
-                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(op, 4), BitConverter.SingleToInt32Bits(-360f));
-                hitTargetField = true;
-            }
-            else if (NoFogMinus361FloatFields.Contains(nd.Name))
-            {
-                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(op, 4), BitConverter.SingleToInt32Bits(-361f));
-                hitTargetField = true;
-            }
-            op += 4;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if (nd.Type is "int" or "SInt32" or "UInt32" or "unsigned int")
-        {
-            if (op + 4 > data.Length) return false;
-            if (NoFogZeroIntFields.Contains(nd.Name))
-            {
-                BinaryPrimitives.WriteInt32LittleEndian(data.AsSpan(op, 4), 0);
-                hitTargetField = true;
-            }
-            op += 4;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if (nd.Type is "UInt8" or "SInt8" or "bool" or "char")
-        {
-            if (op + 1 > data.Length) return false;
-            op += 1;
-            if (align) op = (op + 3) & ~3;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if (nd.Type is "SInt16" or "UInt16" or "short" or "unsigned short")
-        {
-            if (op + 2 > data.Length) return false;
-            op += 2;
-            if (align) op = (op + 3) & ~3;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if (nd.Type is "SInt64" or "UInt64" or "double")
-        {
-            if (op + 8 > data.Length) return false;
-            op += 8;
-            if (align) op = (op + 3) & ~3;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if (nd.Type == "string")
-        {
-            if (op + 4 > data.Length) return false;
-            int sl = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(op, 4));
-            if (sl < 0 || op + 4 + ((sl + 3) & ~3) > data.Length) return false;
-            op += 4 + ((sl + 3) & ~3);
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if (nd.ByteSize > 0)
-        {
-            if (op + nd.ByteSize > data.Length) return false;
-            op += nd.ByteSize;
-            if (align) op = (op + 3) & ~3;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if ((nd.Type == "Array" || (nd.TypeFlags & 1) != 0) && ni + 2 < subtreeEnd)
-        {
-            if (op + 4 > data.Length) return false;
-            int count = BinaryPrimitives.ReadInt32LittleEndian(data.AsSpan(op, 4));
-            op += 4;
-            if (count < 0) return false;
-            int elemStart = ni + 2;
-            for (int c = 0; c < count; c++)
-            {
-                int ci = elemStart;
-                if (!WalkAndPatchTypeTreeNode(nodes, ref ci, data, ref op, ref hitTargetField))
-                    return false;
-            }
-            if (align) op = (op + 3) & ~3;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        if (ni + 1 < subtreeEnd)
-        {
-            int child = ni + 1;
-            while (child < subtreeEnd)
-            {
-                if (!WalkAndPatchTypeTreeNode(nodes, ref child, data, ref op, ref hitTargetField))
-                    return false;
-            }
-            if (align) op = (op + 3) & ~3;
-            ni = subtreeEnd;
-            return true;
-        }
-
-        return false;
     }
 }
