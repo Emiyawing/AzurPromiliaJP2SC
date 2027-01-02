@@ -8,8 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>jp2sc</AssemblyName>
     <RootNamespace>AzurPromiliaJP2SC.Cli</RootNamespace>
-    <Version>1.0.0</Version>
-    <InformationalVersion>v1.0.0</InformationalVersion>
+    <Version>1.0.1</Version>
+    <InformationalVersion>v1.0.1</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <DebugType>none</DebugType>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>

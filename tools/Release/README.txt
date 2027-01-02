@@ -11,6 +11,7 @@ https://github.com/Emiyawing/AzurPromiliaJP2SC
 换回日文：退出游戏和启动器，点「还原日文原版」。
 请保留 Backup 文件夹，还原时要用。
 游戏更新后文字变回日文的话，重新点一次「套用简体中文」。
+换新版本：把新压缩包解压到原来的文件夹并覆盖，再点一次「套用简体中文」。
 
 需要 .NET 8 桌面运行时（x64）：
 https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0
@@ -27,6 +28,7 @@ https://dotnet.microsoft.com/zh-cn/download/dotnet/8.0
 換回日文：結束遊戲與啟動器，按「还原日文原版」。
 請保留 Backup 資料夾，還原時會用到。
 遊戲更新後文字變回日文的話，重新按一次「套用简体中文」。
+換新版本：把新壓縮檔解壓縮到原來的資料夾並覆蓋，再按一次「套用简体中文」。
 
 需要 .NET 8 桌面執行階段（x64）：
 https://dotnet.microsoft.com/zh-tw/download/dotnet/8.0
@@ -43,6 +45,7 @@ https://dotnet.microsoft.com/zh-tw/download/dotnet/8.0
 日本語に戻す：ゲームとランチャーを終了し、「还原日文原版」（日本語版に戻す）を押します。
 Backup フォルダーは戻すときに使うので、削除しないでください。
 アップデート後に日本語へ戻った場合は、もう一度「套用简体中文」を押してください。
+新しいバージョンに入れ替える：新しい zip を前と同じフォルダーに上書きで展開し、もう一度「套用简体中文」を押します。
 
 .NET 8 デスクトップ ランタイム（x64）が必要です：
 https://dotnet.microsoft.com/ja-jp/download/dotnet/8.0
